@@ -16,8 +16,7 @@
  */
 package org.sejda.sambox.pdmodel.font.encoding;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import static java.util.Objects.nonNull;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -28,7 +27,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static java.util.Objects.nonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * PostScript glyph list, maps glyph names to sequences of Unicode characters. Instances of
@@ -301,4 +301,15 @@ public final class GlyphList
         }
         return unicode;
     }
+
+    /**
+     * @param name PostScript glyph name
+     * @return true if the name is listed in this glyph list, a name only decoded by
+     * {@link #toUnicode(String)} (uniXXXX, uXXXX or with a suffix) is not
+     */
+    public boolean contains(String name)
+    {
+        return nameToUnicode.containsKey(name);
+    }
+
 }
