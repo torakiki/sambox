@@ -16,12 +16,14 @@
  */
 package org.sejda.sambox.cos;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.sejda.sambox.pdmodel.PDPage;
 
 /**
@@ -106,5 +108,81 @@ public class COSArrayTest
         assertEquals(1f, array[0], 0);
         assertEquals(2.2f, array[1], 0);
         assertEquals(0f, array[2], 0);
+    }
+
+    @Test
+    public void getObjectNullElement()
+    {
+        COSArray victim = new COSArray();
+        victim.growToSize(1);
+        assertNull(victim.getObject(0));
+    }
+
+    @Test
+    public void getObjectCOSNull()
+    {
+        COSArray victim = new COSArray(COSNull.NULL);
+        assertNull(victim.getObject(0));
+    }
+
+    @Test
+    public void getObjectDirect()
+    {
+        COSArray victim = new COSArray(COSInteger.THREE);
+        assertSame(COSInteger.THREE, victim.getObject(0));
+    }
+
+    @Test
+    public void getObjectDereferencesIndirect()
+    {
+        COSArray victim = new COSArray(new IndirectCOSObjectReference(10, 0, COSName.ANNOT));
+        assertSame(COSName.ANNOT, victim.getObject(0));
+    }
+
+    @Test
+    public void getObjectIndirectToNothing()
+    {
+        COSArray victim = new COSArray(new IndirectCOSObjectReference(10, 0, null));
+        assertNull(victim.getObject(0));
+    }
+
+    @Test
+    public void getObjectOutOfBounds()
+    {
+        COSArray victim = new COSArray(COSInteger.THREE);
+        assertThrows(IndexOutOfBoundsException.class, () -> victim.getObject(1));
+    }
+
+    @Test
+    public void getObjectWithClassNullElement()
+    {
+        COSArray victim = new COSArray();
+        victim.growToSize(1);
+        assertNull(victim.getObject(0, COSName.class));
+    }
+
+    @Test
+    public void getObjectWithClassDereferencesIndirect()
+    {
+        COSArray victim = new COSArray(new IndirectCOSObjectReference(10, 0, COSName.ANNOT));
+        assertSame(COSName.ANNOT, victim.getObject(0, COSName.class));
+    }
+
+    @Test
+    public void getObjectWithClassWrongType()
+    {
+        COSArray victim = new COSArray(COSInteger.THREE);
+        assertNull(victim.getObject(0, COSName.class));
+    }
+
+    @Test
+    public void toFloatNullElement()
+    {
+        COSArray victim = new COSArray(COSInteger.ONE);
+        victim.growToSize(2);
+        float[] array = victim.toFloatArray();
+        assertEquals(2, array.length);
+        assertEquals(1f, array[0], 0);
+        assertEquals(0f, array[1], 0);
     }
 }

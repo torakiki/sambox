@@ -27,7 +27,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * An array of COSBase objects as part of the PDF document.
@@ -163,7 +162,7 @@ public class COSArray extends COSBase implements List<COSBase>
      */
     public COSBase getObject(int index)
     {
-        return Optional.of(objects.get(index)).map(COSBase::getCOSObject)
+        return ofNullable(objects.get(index)).map(COSBase::getCOSObject)
                 .filter(i -> i != COSNull.NULL).orElse(null);
     }
 
