@@ -2,9 +2,15 @@ package org.sejda.sambox.rendering;
 
 import org.junit.Test;
 import org.sejda.io.SeekableSources;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSInteger;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
+import org.sejda.sambox.pdmodel.PDPage;
+import org.sejda.sambox.pdmodel.PDPageContentStream;
+import org.sejda.sambox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationMarkup;
 
 import javax.imageio.ImageIO;
@@ -85,5 +91,27 @@ public class PDFRendererTest {
         annotation.setContents("hello");
         annotation.constructAppearances();
         assertNull(annotation.getNormalAppearanceStream());
+    }
+
+    @Test
+    public void malformedExtGStateDashPatternIsIgnored() throws IOException {
+        COSArray[] malformed = { new COSArray(), new COSArray(new COSArray()),
+                new COSArray(new COSArray(), COSName.A),
+                new COSArray(new COSArray(), COSInteger.ZERO, COSInteger.ZERO) };
+        for (COSArray dash : malformed) {
+            try (PDDocument doc = new PDDocument()) {
+                PDPage page = new PDPage();
+                doc.addPage(page);
+                COSDictionary dict = new COSDictionary();
+                dict.setItem(COSName.D, dash);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    cs.setGraphicsStateParameters(new PDExtendedGraphicsState(dict));
+                    cs.moveTo(10, 10);
+                    cs.lineTo(100, 100);
+                    cs.stroke();
+                }
+                new PDFRenderer(doc).renderImage(0);
+            }
+        }
     }
 }
