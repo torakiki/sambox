@@ -24,6 +24,7 @@ import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBuffer;
 import java.awt.image.DataBufferByte;
+import java.awt.image.DataBufferInt;
 import java.awt.image.Raster;
 import java.awt.image.WritableRaster;
 import java.io.BufferedInputStream;
@@ -36,6 +37,7 @@ import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSNumber;
 import org.sejda.sambox.pdmodel.graphics.color.PDColorSpace;
 import org.sejda.sambox.pdmodel.graphics.color.PDDeviceGray;
+import org.sejda.sambox.pdmodel.graphics.color.PDDeviceRGB;
 import org.sejda.sambox.pdmodel.graphics.color.PDIndexed;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -173,11 +175,19 @@ final class SampledImageReader
             // in PDColorSpace#toRGBImage expects an 8-bit range, i.e. 0-255.
             // Interleaved raster allows chunk-copying for 8-bit images.
             // Here it's different from PDFBox, we should investigate
-            WritableRaster raster = Raster.createBandedRaster(DataBuffer.TYPE_BYTE, width, height,
-                    numComponents, new Point(0, 0));
             final float[] defaultDecode = pdImage.getColorSpace().getDefaultDecode(8);
             final float[] decode = getDecodeArray(pdImage);
-            if (bitsPerComponent == 8 && colorKey == null && Arrays.equals(decode, defaultDecode))
+            final boolean plain8bit = bitsPerComponent == 8 && colorKey == null && Arrays.equals(
+                    decode, defaultDecode);
+            if (plain8bit && (colorSpace instanceof PDDeviceRGB
+                    || colorSpace instanceof PDDeviceGray))
+            {
+                // the samples are the RGB values, no need for a raster and a color conversion
+                return from8bitDevice(pdImage, width, height, numComponents);
+            }
+            WritableRaster raster = Raster.createBandedRaster(DataBuffer.TYPE_BYTE, width, height,
+                    numComponents, new Point(0, 0));
+            if (plain8bit)
             {
                 // convert image, faster path for non-decoded, non-colormasked 8-bit images
                 return from8bit(pdImage, raster);
@@ -414,34 +424,20 @@ final class SampledImageReader
     {
         // get the raster's underlying byte buffer
         byte[][] banks = ((DataBufferByte) raster.getDataBuffer()).getBankData();
-        ByteBuffer source = pdImage.asByteBuffer();
-
         final int width = pdImage.getWidth();
         final int height = pdImage.getHeight();
         final int numComponents = pdImage.getColorSpace().getNumberOfComponents();
-        int max = width * height;
 
-        boolean warnedAboutIndexOutOfBounds = false;
-
-        for (int c = 0; c < numComponents; c++)
+        RowReader rows = new RowReader(pdImage.asByteBuffer(), width * numComponents);
+        for (int y = 0, bankOffset = 0; y < height; y++, bankOffset += width)
         {
-            int sourceOffset = c;
-            for (int i = 0; i < max; i++)
+            byte[] row = rows.next();
+            for (int c = 0; c < numComponents; c++)
             {
-                if (sourceOffset < source.limit())
+                byte[] bank = banks[c];
+                for (int x = 0, i = c; x < width; x++, i += numComponents)
                 {
-                    banks[c][i] = source.get(sourceOffset);
-                    sourceOffset += numComponents;
-                }
-                else
-                {
-                    if (!warnedAboutIndexOutOfBounds)
-                    {
-                        LOG.warn("Tried reading: " + sourceOffset + " but only: " + source.limit()
-                                + " available (component: " + c + ")");
-                        warnedAboutIndexOutOfBounds = true;
-                    }
-                    banks[c][i] = -1;
+                    bank[bankOffset + x] = row[i];
                 }
             }
         }
@@ -451,9 +447,84 @@ final class SampledImageReader
     }
 
     /**
-     * MemoryCacheImageInputStream asks the wrapped stream only for the bytes it needs, one at a time when samples are read with
-     * readBits. Streams that are read straight from the document source are slow at that, so we buffer them.
+     * 8 bit DeviceRGB and DeviceGray images: the samples are written straight into the pixels of
+     * the image, which is what going through a raster and {@link PDDeviceRGB#toRGBImage} or
+     * {@link PDDeviceGray#toRGBImage} gives, without the intermediate copies.
      */
+    private static BufferedImage from8bitDevice(PDImage pdImage, int width, int height,
+            int numComponents) throws IOException
+    {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        int[] rgb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        RowReader rows = new RowReader(pdImage.asByteBuffer(), width * numComponents);
+        int out = 0;
+        for (int y = 0; y < height; y++)
+        {
+            byte[] row = rows.next();
+            if (numComponents == 3)
+            {
+                for (int i = 0; i < row.length; i += 3)
+                {
+                    rgb[out++] = (row[i] & 0xFF) << 16 | (row[i + 1] & 0xFF) << 8
+                            | (row[i + 2] & 0xFF);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < row.length; i++)
+                {
+                    rgb[out++] = (row[i] & 0xFF) * 0x010101;
+                }
+            }
+        }
+        return image;
+    }
+
+    /**
+     * Reads the samples of an 8 bit image one row at a time. Copying a row with one bulk read is
+     * much faster than an absolute get on the buffer for every sample. Samples that are missing
+     * because the stream is too short are set to 0xFF.
+     */
+    private static final class RowReader
+    {
+        private final ByteBuffer source;
+        private final int limit;
+        private final byte[] row;
+        private long offset = 0;
+        private boolean warnedAboutMissingData = false;
+
+        RowReader(ByteBuffer source, int rowLength)
+        {
+            this.source = source;
+            this.limit = source.limit();
+            this.row = new byte[rowLength];
+        }
+
+        /**
+         * @return the next row, in an array that is reused at the next call
+         */
+        byte[] next()
+        {
+            int available = (int) Math.max(0, Math.min(row.length, limit - offset));
+            if (available > 0)
+            {
+                source.get((int) offset, row, 0, available);
+            }
+            if (available < row.length)
+            {
+                if (!warnedAboutMissingData)
+                {
+                    LOG.warn("Tried reading: " + (offset + available) + " but only: " + limit
+                            + " available");
+                    warnedAboutMissingData = true;
+                }
+                Arrays.fill(row, available, row.length, (byte) -1);
+            }
+            offset += row.length;
+            return row;
+        }
+    }
+
     private static InputStream buffered(PDImage pdImage) throws IOException
     {
         return new BufferedInputStream(pdImage.createInputStream());

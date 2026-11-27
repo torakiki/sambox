@@ -19,6 +19,9 @@ package org.sejda.sambox.pdmodel.graphics.color;
 import org.sejda.sambox.cos.COSName;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentSampleModel;
+import java.awt.image.DataBufferByte;
+import java.awt.image.DataBufferInt;
 import java.awt.image.WritableRaster;
 import java.io.IOException;
 
@@ -86,6 +89,10 @@ public final class PDDeviceGray extends PDDeviceColorSpace
         int height = raster.getHeight();
 
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        if (copyBytesToRGB(raster, image))
+        {
+            return image;
+        }
 
         int[] gray = new int[1];
         int[] rgb = new int[3];
@@ -102,5 +109,52 @@ public final class PDDeviceGray extends PDDeviceColorSpace
         }
 
         return image;
+    }
+
+    /**
+     * Fast path for the rasters we get from the image readers (8 bit samples in a byte array),
+     * same outcome as setting the pixels one by one.
+     *
+     * @return false if the raster is not one we can read directly, nothing is written in that case
+     */
+    private static boolean copyBytesToRGB(WritableRaster raster, BufferedImage image)
+    {
+        if (!(raster.getDataBuffer() instanceof DataBufferByte)
+                || !(raster.getSampleModel() instanceof ComponentSampleModel)
+                || raster.getNumBands() != 1 || raster.getMinX() != 0 || raster.getMinY() != 0
+                || raster.getSampleModelTranslateX() != 0 || raster.getSampleModelTranslateY() != 0)
+        {
+            return false;
+        }
+        DataBufferByte buffer = (DataBufferByte) raster.getDataBuffer();
+        ComponentSampleModel model = (ComponentSampleModel) raster.getSampleModel();
+        int width = raster.getWidth();
+        int height = raster.getHeight();
+        int pixelStride = model.getPixelStride();
+        int scanlineStride = model.getScanlineStride();
+        int bank = model.getBankIndices()[0];
+        byte[] gray = buffer.getData(bank);
+        int offset = buffer.getOffsets()[bank] + model.getBandOffsets()[0];
+        if (width == 0 || height == 0)
+        {
+            return true;
+        }
+        // index of the last sample we are going to read
+        long last = (long) (height - 1) * scanlineStride + (long) (width - 1) * pixelStride;
+        if (pixelStride < 0 || scanlineStride < 0 || offset < 0 || last + offset >= gray.length)
+        {
+            return false;
+        }
+        int[] rgb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        int out = 0;
+        for (int y = 0; y < height; y++)
+        {
+            int in = y * scanlineStride + offset;
+            for (int x = 0; x < width; x++, in += pixelStride)
+            {
+                rgb[out++] = (gray[in] & 0xFF) * 0x010101;
+            }
+        }
+        return true;
     }
 }
