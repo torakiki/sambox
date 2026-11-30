@@ -125,6 +125,9 @@
                                 <jdk>
                                     <version>17</version>
                                 </jdk>
+                                <jdk>
+                                    <version>25</version>
+                                </jdk>
                             </toolchains>
                         </configuration>
                     </plugin>
