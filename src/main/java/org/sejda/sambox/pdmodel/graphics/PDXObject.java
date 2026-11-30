@@ -29,6 +29,8 @@ import org.sejda.sambox.pdmodel.common.PDStream;
 import org.sejda.sambox.pdmodel.graphics.form.PDFormXObject;
 import org.sejda.sambox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.sejda.sambox.pdmodel.graphics.image.PDImageXObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * An external object, or "XObject".
@@ -38,26 +40,30 @@ import org.sejda.sambox.pdmodel.graphics.image.PDImageXObject;
  */
 public class PDXObject implements COSObjectable
 {
+    private static final Logger LOG = LoggerFactory.getLogger(PDXObject.class);
+
     private PDStream stream;
 
     /**
-     * Creates a new XObject instance of the appropriate type for the COS stream.
+     * Creates a new XObject instance of the appropriate type for the COS stream. Malformed XObjects
+     * (not a stream, missing or unknown Subtype) are ignored, the same way other PDF readers do.
      *
      * @param base The stream which is wrapped by this XObject.
-     * @return A new XObject instance.
+     * @return A new XObject instance, or null if the XObject is missing or malformed.
      * @throws java.io.IOException if there is an error creating the XObject.
      */
     public static PDXObject createXObject(COSBase base, PDResources resources) throws IOException
     {
         if (base == null)
         {
-            // TODO throw an exception?
             return null;
         }
 
         if (!(base instanceof COSStream stream))
         {
-            throw new IOException("Unexpected object type: " + base.getClass().getName());
+            LOG.warn("Ignoring XObject, expected a stream but got: {}",
+                    base.getClass().getSimpleName());
+            return null;
         }
 
         String subtype = stream.getNameAsString(COSName.SUBTYPE);
@@ -80,7 +86,8 @@ public class PDXObject implements COSObjectable
         {
             return new PDPostScriptXObject(stream);
         }
-        throw new IOException("Invalid XObject Subtype: " + subtype);
+        LOG.warn("Ignoring XObject with missing or invalid Subtype: {}", subtype);
+        return null;
     }
 
     /**
