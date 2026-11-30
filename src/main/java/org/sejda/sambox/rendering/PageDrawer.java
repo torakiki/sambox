@@ -1477,6 +1477,13 @@ public class PageDrawer extends PDFGraphicsStreamEngine
     @Override
     public void showAnnotation(PDAnnotation annotation) throws IOException
     {
+        if (annotation.getRectangle() == null)
+        {
+            // an annotation without /Rect has nowhere to be drawn
+            LOG.warn("Annotation {} has no /Rect, skipping", annotation.getSubtype());
+            return;
+        }
+
         lastClips = null;
         int deviceType = -1;
         GraphicsConfiguration graphicsConfiguration = graphics.getDeviceConfiguration();
@@ -1516,16 +1523,10 @@ public class PageDrawer extends PDFGraphicsStreamEngine
             annotation.constructAppearances();
         }
 
-        PDRectangle rect = annotation.getRectangle();
-        if (rect == null)
-        {
-            // an annotation without /Rect has nowhere to be drawn
-            LOG.warn("Annotation {} has no /Rect, skipping", annotation.getSubtype());
-            return;
-        }
-
         if (annotation.isNoRotate() && getCurrentPage().getRotation() != 0)
         {
+            // read after constructAppearances(), which can enlarge the /Rect
+            PDRectangle rect = annotation.getRectangle();
             AffineTransform savedTransform = graphics.getTransform();
             // "The upper-left corner of the annotation remains at the same point in
             // default user space; the annotation pivots around that point."

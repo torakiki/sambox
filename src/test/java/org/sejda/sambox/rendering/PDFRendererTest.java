@@ -1,5 +1,7 @@
 package org.sejda.sambox.rendering;
 
+import static org.junit.Assert.assertNull;
+
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -8,8 +10,10 @@ import java.nio.file.Files;
 
 import org.junit.Test;
 import org.sejda.io.SeekableSources;
+import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationMarkup;
 import javax.imageio.ImageIO;
 
 public class PDFRendererTest {
@@ -78,5 +82,15 @@ public class PDFRendererTest {
                             .getFile());
             ImageCompareUtils.assertSameContents(expected, actual);
         }
+    }
+
+    @Test
+    public void freeTextWithoutRectDoesNotThrow()
+    {
+        PDAnnotationMarkup annotation = new PDAnnotationMarkup();
+        annotation.getCOSObject().setName(COSName.SUBTYPE, PDAnnotationMarkup.SUB_TYPE_FREETEXT);
+        annotation.setContents("hello");
+        annotation.constructAppearances();
+        assertNull(annotation.getNormalAppearanceStream());
     }
 }

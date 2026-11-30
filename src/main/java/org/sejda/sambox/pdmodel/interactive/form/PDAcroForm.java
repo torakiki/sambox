@@ -237,12 +237,16 @@ public final class PDAcroForm extends PDDictionaryWrapper
         {
             return false;
         }
+
         // ISO 32000-2 12.5.2, Table 166: /Rect is required and defines the location of the annotation on the page
-        if (isNull(annotation.getRectangle()))
+        // a widget without a valid /Rect cannot be placed on the page
+        PDRectangle rect = annotation.getRectangle();
+        if (rect == null || rect.getWidth() == 0 || rect.getHeight() == 0)
         {
-            LOG.warn("Missing or invalid required /Rect on annotation, it won't be flattened");
+            LOG.warn("Skipping annotation with missing or empty /Rect, considering invisible");
             return false;
         }
+
         PDAppearanceStream normalAppearanceStream = annotation.getNormalAppearanceStream();
         if (normalAppearanceStream == null)
         {

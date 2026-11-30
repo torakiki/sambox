@@ -160,6 +160,44 @@ public class PDAcroFormTest
         }
     }
 
+    /*
+     * Same as above but with an empty /Rect. Scaling the appearance stream to it would result in a singular matrix, so
+     * the widgets are not drawn (no content stream is added to the page) but still removed
+     */
+    @Test
+    public void testFlattenWidgetEmptyRect() throws IOException
+    {
+        try (PDDocument doc = PDFParser.parse(SeekableSources.inMemorySeekableSourceFrom(
+                getClass().getResourceAsStream(
+                        "/org/sejda/sambox/pdmodel/interactive/form/AlignmentTests.pdf"))))
+        {
+            PDAcroForm acroForm = doc.getDocumentCatalog().getAcroForm();
+            for (PDField field : acroForm.getFieldTree())
+            {
+                for (PDAnnotationWidget widget : field.getWidgets())
+                {
+                    widget.setRectangle(new PDRectangle(10, 10, 0, 20));
+                }
+            }
+            int contentStreamsBeforeFlatten = countContentStreams(doc.getPage(0));
+            acroForm.flatten();
+            assertEquals(contentStreamsBeforeFlatten, countContentStreams(doc.getPage(0)));
+            // 36 non widget annotations shall not be flattened
+            assertEquals(36, doc.getPage(0).getAnnotations().size());
+            assertTrue(acroForm.getFields().isEmpty());
+        }
+    }
+
+    private static int countContentStreams(PDPage page)
+    {
+        var count = 0;
+        for (var streams = page.getContentStreams(); streams.hasNext(); streams.next())
+        {
+            count++;
+        }
+        return count;
+    }
+
     @Test
     public void testFlattenSpecificFieldsOnly() throws IOException
     {
