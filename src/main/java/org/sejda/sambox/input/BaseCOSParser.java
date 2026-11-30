@@ -143,6 +143,9 @@ abstract class BaseCOSParser extends SourceReader
         skipExpected('[');
         COSArray array = new COSArray();
         skipSpaces();
+        // offsets where the latest two items of the array start
+        long lastItemPosition = -1;
+        long secondLastItemPosition = -1;
         int c;
         while (((c = source().peek()) != -1) && c != ']')
         {
@@ -151,6 +154,8 @@ abstract class BaseCOSParser extends SourceReader
             if (item != null)
             {
                 array.add(item);
+                secondLastItemPosition = lastItemPosition;
+                lastItemPosition = position;
             }
             else
             {
@@ -170,14 +175,19 @@ abstract class BaseCOSParser extends SourceReader
                         && (array.getObject(array.size() - 1) instanceof COSInteger)
                         && (array.getObject(array.size() - 2) instanceof COSInteger))
                 {
-                    unreadSpaces();
-                    unreadUntilSpaces();
-                    unreadSpaces();
-                    unreadUntilSpaces();
+                    // back to where the first of the two int starts, never before the array start
+                    position(secondLastItemPosition);
                     array.removeLast();
                     array.removeLast();
                     LOG.warn(
                             "Found unexpected object definition at position {}, assuming end of array",
+                            position);
+                    return array;
+                }
+                if (position() == position)
+                {
+                    // the invalid token was not consumed (ie. an unexpected "obj"), we would loop forever
+                    LOG.warn("Found unexpected token at position {}, assuming end of array",
                             position);
                     return array;
                 }

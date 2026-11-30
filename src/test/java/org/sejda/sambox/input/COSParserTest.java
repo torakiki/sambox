@@ -576,6 +576,25 @@ public class COSParserTest
         }
     }
 
+    @Test(timeout = 5000)
+    public void nextArrayUnexpectedObjKeyword() throws IOException
+    {
+        victim = new COSParser(inMemorySeekableSourceFrom("[10 obj ] /Next".getBytes()));
+        COSArray result = victim.nextArray();
+        assertEquals(1, result.size());
+        assertEquals(4, victim.position());
+    }
+
+    @Test(timeout = 5000)
+    public void nextArrayWorkaroundObjNoSpacesBeforeArray() throws IOException
+    {
+        victim = new COSParser(
+                inMemorySeekableSourceFrom("<</Type/Pages/Kids[1 2 obj\n<</A 1>>".getBytes()));
+        COSDictionary result = victim.nextDictionary();
+        assertEquals(COSName.PAGES, result.getItem(COSName.TYPE));
+        assertEquals(0, result.getDictionaryObject(COSName.KIDS, COSArray.class).size());
+    }
+
     @Test
     public void nextParsedToken() throws IOException
     {

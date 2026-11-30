@@ -563,7 +563,13 @@ class SourceReader implements Closeable
             }
             case '\\' ->
             {
-                char next = (char) source.read();
+                int nextRead = source.read();
+                if (nextRead == -1)
+                {
+                    // EOF right after the backslash, nothing to unescape or unread
+                    continue;
+                }
+                char next = (char) nextRead;
                 switch (next)
                 {
                 case 'n' -> builder.append((char) ASCII_LINE_FEED);
@@ -619,9 +625,11 @@ class SourceReader implements Closeable
             case ASCII_CARRIAGE_RETURN ->
             {
                 builder.append((char) ASCII_LINE_FEED);
-                if (!CharUtils.isLineFeed(source.read()))
+                int afterCarriageReturn = source.read();
+                if (!CharUtils.isLineFeed(afterCarriageReturn))
                 {
-                    unreadIfValid(c);
+                    // unread only if something was actually read, at EOF we would loop forever
+                    unreadIfValid(afterCarriageReturn);
                 }
             }
             default -> builder.append(c);

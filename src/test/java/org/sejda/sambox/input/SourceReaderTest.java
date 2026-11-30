@@ -38,6 +38,27 @@ public class SourceReaderTest
 {
     private SourceReader victim;
 
+    @Test(timeout = 5000)
+    public void readLiteralStringEOFAfterBackslash() throws IOException
+    {
+        victim = new SourceReader(inMemorySeekableSourceFrom("(Chuck\\".getBytes()));
+        assertEquals("Chuck", victim.readLiteralString());
+    }
+
+    @Test(timeout = 5000)
+    public void readLiteralStringEOFAfterCarriageReturn() throws IOException
+    {
+        victim = new SourceReader(inMemorySeekableSourceFrom("(Chuck\r".getBytes()));
+        assertEquals("Chuck\n", victim.readLiteralString());
+    }
+
+    @Test(timeout = 5000)
+    public void readLiteralStringEOFAfterEscapedCarriageReturn() throws IOException
+    {
+        victim = new SourceReader(inMemorySeekableSourceFrom("(Chuck\\\r".getBytes()));
+        assertTrue(victim.readLiteralString().startsWith("Chuck"));
+    }
+
     @After
     public void tearDown() throws Exception
     {
