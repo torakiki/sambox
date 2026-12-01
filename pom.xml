@@ -197,12 +197,12 @@
             <id>private-release</id>
             <distributionManagement>
                 <snapshotRepository>
-                    <id>sejda-pro-snapshot</id>
-                    <url>http://mvn.sejda.com/artifactory/libs-snapshot</url>
+                    <id>gitlab-sejda</id>
+                    <url>https://gitlab.com/api/v4/projects/sejda%2Fsejda/packages/maven</url>
                 </snapshotRepository>
                 <repository>
-                    <id>sejda-pro</id>
-                    <url>http://mvn.sejda.com/artifactory/libs-release</url>
+                    <id>gitlab-sejda</id>
+                    <url>https://gitlab.com/api/v4/projects/sejda%2Fsejda/packages/maven</url>
                 </repository>
             </distributionManagement>
             <build>
