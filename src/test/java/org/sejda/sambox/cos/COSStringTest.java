@@ -217,6 +217,58 @@ public class COSStringTest
     }
 
     /**
+     * "þÿ" is FE FF in PDFDocEncoding, the UTF-16BE byte order mark, so a string starting with it
+     * must not be stored as PDFDocEncoding.
+     */
+    @Test
+    public void parseLiteralStartingWithUTF16BEByteOrderMark()
+    {
+        var text = "\u00FE\u00FFAB";
+        assertEquals(text, COSString.parseLiteral(text).getString());
+    }
+
+    /**
+     * "ÿþ" is FF FE in PDFDocEncoding, the UTF-16LE byte order mark, so a string starting with it
+     * must not be stored as PDFDocEncoding.
+     */
+    @Test
+    public void parseLiteralStartingWithUTF16LEByteOrderMark()
+    {
+        var text = "\u00FF\u00FEAB";
+        assertEquals(text, COSString.parseLiteral(text).getString());
+    }
+
+    /**
+     * "ï»¿" is EF BB BF in PDFDocEncoding, the UTF-8 byte order mark, so a string starting with it
+     * must not be stored as PDFDocEncoding.
+     */
+    @Test
+    public void parseLiteralStartingWithUTF8ByteOrderMark()
+    {
+        var text = "\u00EF\u00BB\u00BFAB";
+        assertEquals(text, COSString.parseLiteral(text).getString());
+    }
+
+    @Test
+    public void parseLiteralOnlyByteOrderMark()
+    {
+        // þÿ
+        var text = "\u00FE\u00FF";
+        var value = COSString.parseLiteral(text);
+        assertEquals(text, value.getString());
+        assertNotEquals(COSString.parseLiteral(""), value);
+    }
+
+    @Test
+    public void parseLiteralWithoutByteOrderMarkIsPDFDocEncoded()
+    {
+        // þAB
+        assertEquals(3, COSString.parseLiteral("\u00FEAB").getBytes().length);
+        // ABþÿ
+        assertEquals(4, COSString.parseLiteral("AB\u00FE\u00FF").getBytes().length);
+    }
+
+    /**
      * PDFBOX-3881: Test that if String has only the BOM, that it be an empty string.
      *
      * @throws IOException

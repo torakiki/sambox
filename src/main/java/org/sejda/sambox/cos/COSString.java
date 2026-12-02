@@ -16,12 +16,11 @@
  */
 package org.sejda.sambox.cos;
 
-import static java.util.Objects.nonNull;
+import static java.util.Objects.isNull;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Optional;
 
 import org.sejda.commons.FastByteArrayOutputStream;
 import org.sejda.sambox.util.Hex;
@@ -48,6 +47,12 @@ import org.sejda.sambox.util.Hex;
  */
 public final class COSString extends COSBase implements Encryptable
 {
+    private static final byte[] UTF_16BE_BOM = { (byte) 0xFE, (byte) 0xFF };
+    // not in the PDF spec!
+    private static final byte[] UTF_16LE_BOM = { (byte) 0xFF, (byte) 0xFE };
+    // PDF 2.0
+    private static final byte[] UTF_8_BOM = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
+
     private byte[] bytes;
     private boolean forceHexForm;
     private boolean encryptable = true;
@@ -111,31 +116,32 @@ public final class COSString extends COSBase implements Encryptable
     public String getString()
     {
         // text string - BOM indicates Unicode
-        if (bytes.length >= 2)
+        if (startsWith(bytes, UTF_16BE_BOM))
         {
-            if ((bytes[0] & 0xff) == 0xFE && (bytes[1] & 0xff) == 0xFF)
-            {
-                // UTF-16BE
-                return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
-            }
-            if ((bytes[0] & 0xff) == 0xFF && (bytes[1] & 0xff) == 0xFE)
-            {
-                // UTF-16LE - not in the PDF spec!
-                return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE);
-            }
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
         }
-
-        // (PDF 2.0)
-        if ((bytes.length >= 3) && ((bytes[0] & 0xff) == 0xEF && (bytes[1] & 0xff) == 0xBB
-                && (bytes[2] & 0xff) == 0xBF))
+        if (startsWith(bytes, UTF_16LE_BOM))
         {
-
-            // UTF-8
+            return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE);
+        }
+        if (startsWith(bytes, UTF_8_BOM))
+        {
             return new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
         }
-
         // otherwise use PDFDocEncoding
         return PDFDocEncoding.toString(bytes);
+    }
+
+    private static boolean startsWithBom(byte[] bytes)
+    {
+        return startsWith(bytes, UTF_16BE_BOM) || startsWith(bytes, UTF_16LE_BOM) || startsWith(
+                bytes, UTF_8_BOM);
+    }
+
+    private static boolean startsWith(byte[] bytes, byte[] prefix)
+    {
+        return bytes.length >= prefix.length && Arrays.equals(bytes, 0, prefix.length, prefix, 0,
+                prefix.length);
     }
 
     /**
@@ -214,23 +220,30 @@ public final class COSString extends COSBase implements Encryptable
      *
      * @param literal A literal string.
      * @return A {@link COSString} encoded with {@link PDFDocEncoding} encoding if possible, with
-     * {@link StandardCharsets#UTF_16BE} otherwise, null if the input string is null.
+     * {@link StandardCharsets#UTF_16BE} otherwise, null if the input string is null. PDFDocEncoded bytes that start like a
+     * byte order mark (e.g. "þÿ" encodes to FE FF) would be read back as Unicode, so those strings are UTF-16BE encoded
+     * too.
      */
     public static COSString parseLiteral(String literal)
     {
-        return Optional.ofNullable(PDFDocEncoding.getBytes(literal)).map(COSString::new)
-                .orElseGet(() -> {
-                    if (nonNull(literal))
-                    {
-                        byte[] data = literal.getBytes(StandardCharsets.UTF_16BE);
-                        byte[] bytes = new byte[data.length + 2];
-                        bytes[0] = (byte) 0xFE;
-                        bytes[1] = (byte) 0xFF;
-                        System.arraycopy(data, 0, bytes, 2, data.length);
-                        return new COSString(bytes);
-                    }
-                    return null;
-                });
+        if (isNull(literal))
+        {
+            return null;
+        }
+        var pdfDocEncoded = PDFDocEncoding.getBytes(literal);
+        if (isNull(pdfDocEncoded) || startsWithBom(pdfDocEncoded))
+        {
+            return new COSString(utf16BEWithBom(literal));
+        }
+        return new COSString(pdfDocEncoded);
+    }
+
+    private static byte[] utf16BEWithBom(String text)
+    {
+        byte[] data = text.getBytes(StandardCharsets.UTF_16BE);
+        byte[] bytes = Arrays.copyOf(UTF_16BE_BOM, data.length + UTF_16BE_BOM.length);
+        System.arraycopy(data, 0, bytes, UTF_16BE_BOM.length, data.length);
+        return bytes;
     }
 
     /**
