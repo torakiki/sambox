@@ -16,9 +16,11 @@
  */
 package org.sejda.sambox.pdmodel.interactive.action;
 
-import static java.util.Objects.nonNull;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Optional.ofNullable;
 
-import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
@@ -80,43 +82,42 @@ public class PDActionURI extends PDAction
     }
 
     /**
-     * This will get the uniform resource identifier to resolve. It should be encoded in 7-bit ASCII, but UTF-8 and
-     * UTF-16 are supported too.
+     * This will get the uniform resource identifier to resolve. ISO 32000-1 requires 7-bit ASCII and ISO 32000-2 UTF-8;
+     * values that are not valid UTF-8 are decoded as a PDF text string (UTF-16 with a byte order mark, or
+     * PDFDocEncoding).
      *
      * @return The URI entry of the specific URI action dictionary or null if there isn't any.
      */
     public String getURI()
     {
-        COSString base = action.getDictionaryObject(COSName.URI, COSString.class);
-        if (nonNull(base))
+        return ofNullable(action.getDictionaryObject(COSName.URI, COSString.class)).map(
+                PDActionURI::decode).orElse(null);
+    }
+
+    private static String decode(COSString uri)
+    {
+        try
         {
-            byte[] bytes = base.getBytes();
-            if (bytes.length >= 2)
-            {
-                // UTF-16 (BE)
-                if ((bytes[0] & 0xFF) == 0xFE && (bytes[1] & 0xFF) == 0xFF)
-                {
-                    return action.getString(COSName.URI);
-                }
-                // UTF-16 (LE)
-                if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xFE)
-                {
-                    return action.getString(COSName.URI);
-                }
-            }
-            return new String(bytes, StandardCharsets.UTF_8);
+            var decoded = UTF_8.newDecoder().decode(ByteBuffer.wrap(uri.getBytes())).toString();
+            // a leading U+FEFF is a UTF-8 byte order mark
+            return decoded.startsWith("\uFEFF") ? decoded.substring(1) : decoded;
         }
-        return null;
+        catch (CharacterCodingException e)
+        {
+            return uri.getString();
+        }
     }
 
     /**
-     * This will set the uniform resource identifier to resolve, encoded in 7-bit ASCII.
+     * This will set the uniform resource identifier to resolve, encoded in UTF-8 as required by ISO 32000-2. A 7-bit
+     * ASCII URI, as required by ISO 32000-1, is written unchanged.
      *
-     * @param uri The uniform resource identifier.
+     * @param uri The uniform resource identifier, null to remove it.
      */
     public void setURI(String uri)
     {
-        action.setString(COSName.URI, uri);
+        action.setItem(COSName.URI,
+                ofNullable(uri).map(u -> COSString.newInstance(u.getBytes(UTF_8))).orElse(null));
     }
 
     /**

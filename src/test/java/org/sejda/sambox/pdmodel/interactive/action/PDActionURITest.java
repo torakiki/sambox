@@ -16,12 +16,15 @@
  */
 package org.sejda.sambox.pdmodel.interactive.action;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSString;
 
@@ -39,7 +42,8 @@ public class PDActionURITest
     {
         PDActionURI actionURI = new PDActionURI();
         assertNull(actionURI.getURI());
-        actionURI.setURI("http://çµ„åŒ¶æ›¿ç¶Ž.com/");
+        actionURI.getCOSObject().setItem(COSName.URI,
+                COSString.newInstance("http://経営承継.com/".getBytes(StandardCharsets.UTF_8)));
         assertEquals("http://経営承継.com/", actionURI.getURI());
     }
 
@@ -63,7 +67,7 @@ public class PDActionURITest
 
     /**
      * PDFBOX-3913: Check that URIs encoded in UTF16 (LE) are also supported.
-     * 
+     *
      * @throws IOException
      */
     @Test
@@ -82,5 +86,51 @@ public class PDActionURITest
         PDActionURI actionURI = new PDActionURI();
         actionURI.setURI("http://pdfbox.apache.org/");
         assertEquals("http://pdfbox.apache.org/", actionURI.getURI());
+    }
+
+    @Test
+    public void setURIWritesUTF8()
+    {
+        PDActionURI actionURI = new PDActionURI();
+        actionURI.setURI("http://経営承継.com/café");
+        assertArrayEquals("http://経営承継.com/café".getBytes(StandardCharsets.UTF_8),
+                actionURI.getCOSObject().getDictionaryObject(COSName.URI, COSString.class)
+                        .getBytes());
+        assertEquals("http://経営承継.com/café", actionURI.getURI());
+    }
+
+    @Test
+    public void setURIRoundTripsLatinCharacters()
+    {
+        PDActionURI actionURI = new PDActionURI();
+        actionURI.setURI("http://example.com/café");
+        assertEquals("http://example.com/café", actionURI.getURI());
+    }
+
+    @Test
+    public void setNullURIRemovesTheEntry()
+    {
+        PDActionURI actionURI = new PDActionURI();
+        actionURI.setURI("http://example.com/");
+        actionURI.setURI(null);
+        assertFalse(actionURI.getCOSObject().containsKey(COSName.URI));
+        assertNull(actionURI.getURI());
+    }
+
+    @Test
+    public void utf8ByteOrderMarkIsRemoved() throws IOException
+    {
+        PDActionURI actionURI = new PDActionURI();
+        actionURI.getCOSObject().setItem(COSName.URI, COSString.parseHex("EFBBBF687474703A"));
+        assertEquals("http:", actionURI.getURI());
+    }
+
+    @Test
+    public void notUTF8IsReadAsPDFDocEncoding() throws IOException
+    {
+        PDActionURI actionURI = new PDActionURI();
+        // "http:caf" followed by 0xE9 and 0xA0: not valid UTF-8, "é€" in PDFDocEncoding (0xA0 is a no-break space in Latin-1)
+        actionURI.getCOSObject().setItem(COSName.URI, COSString.parseHex("687474703A636166E9A0"));
+        assertEquals("http:café€", actionURI.getURI());
     }
 }
