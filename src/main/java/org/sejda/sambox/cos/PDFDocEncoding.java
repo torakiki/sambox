@@ -117,17 +117,10 @@ final class PDFDocEncoding
      */
     public static String toString(byte[] bytes)
     {
-        StringBuilder sb = new StringBuilder();
+        var sb = new StringBuilder(bytes.length);
         for (byte b : bytes)
         {
-            if ((b & 0xff) >= CODE_TO_UNI.length)
-            {
-                sb.append('?');
-            }
-            else
-            {
-                sb.append((char) CODE_TO_UNI[b & 0xff]);
-            }
+            sb.append((char) CODE_TO_UNI[b & 0xff]);
         }
         return sb.toString();
     }

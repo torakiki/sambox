@@ -117,7 +117,7 @@ public class PDFDocEncodingTest
     }
 
     @Test
-    public void deviationAboveAsciiRange()
+    public void euroSignEncodesTo0xA0()
     {
         assertArrayEquals(new byte[] { (byte) 0xA0 }, PDFDocEncoding.getBytes("\u20AC"));
     }
@@ -191,8 +191,8 @@ public class PDFDocEncodingTest
     }
 
     /**
-     * Code 0x00 is a legitimate mapping to U+0000 and must not be clobbered by the
-     * replacement-character pre-fill.
+     * Code 0x00 is a legitimate mapping to U+0000 and must not decode to the replacement character
+     * like the undefined codes do.
      */
     @Test
     public void nulByteStillDecodesToU0000()
