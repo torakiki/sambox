@@ -46,6 +46,32 @@ public class COSStringTest
     }
 
     @Test
+    public void sameTextWithDifferentEncodingsHasSameHashCode()
+    {
+        var pdfDocEncoded = COSString.parseLiteral("A");
+        var utf16BE = COSString.newInstance(new byte[] { (byte) 0xFE, (byte) 0xFF, 0x00, 0x41 });
+        var utf16LE = COSString.newInstance(new byte[] { (byte) 0xFF, (byte) 0xFE, 0x41, 0x00 });
+        var utf8 = COSString.newInstance(
+                new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 0x41 });
+        assertEquals(pdfDocEncoded, utf16BE);
+        assertEquals(pdfDocEncoded.hashCode(), utf16BE.hashCode());
+        assertEquals(pdfDocEncoded, utf16LE);
+        assertEquals(pdfDocEncoded.hashCode(), utf16LE.hashCode());
+        assertEquals(pdfDocEncoded, utf8);
+        assertEquals(pdfDocEncoded.hashCode(), utf8.hashCode());
+    }
+
+    @Test
+    public void forceHexFormIsPartOfEqualsAndHashCode()
+    {
+        var plain = COSString.parseLiteral("A");
+        var hex = COSString.parseLiteral("A");
+        hex.setForceHexForm(true);
+        assertNotEquals(plain, hex);
+        assertNotEquals(plain.hashCode(), hex.hashCode());
+    }
+
+    @Test
     public void fromHex() throws IOException
     {
         String expected = "Quick and simple test";

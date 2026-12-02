@@ -182,10 +182,14 @@ public final class COSString extends COSBase implements Encryptable
         return false;
     }
 
+    /**
+     * Consistent with {@link #equals(Object)}, which compares the decoded text: the same text
+     * encoded with different bytes (PDFDocEncoding, UTF-16, UTF-8) has the same hash code.
+     */
     @Override
     public int hashCode()
     {
-        return Arrays.hashCode(bytes) + (forceHexForm ? 17 : 0);
+        return getString().hashCode() + (forceHexForm ? 17 : 0);
     }
 
     @Override
