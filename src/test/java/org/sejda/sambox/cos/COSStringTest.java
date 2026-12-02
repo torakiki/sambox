@@ -16,18 +16,19 @@
  */
 package org.sejda.sambox.cos;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.sejda.sambox.TestUtils;
 
 /**
@@ -54,11 +55,11 @@ public class COSStringTest
         assertEquals("Quick and simple test", new String(victim.getBytes()));
     }
 
-    @Test(expected = IOException.class)
-    public void failingParseHex() throws IOException
+    @Test
+    public void failingParseHex()
     {
         String hexForm = createHex("Quick and simple test");
-        COSString.parseHex(hexForm + "xx");
+        assertThrows(IOException.class, () -> COSString.parseHex(hexForm + "xx"));
     }
 
     @Test
@@ -175,6 +176,18 @@ public class COSStringTest
         buffer.put(utf8Bytes);
 
         assertEquals(text, new COSString(buffer.array()).getString());
+    }
+
+    @Test
+    public void parseLiteralEmptyString()
+    {
+        var value = COSString.parseLiteral("");
+        var empty = COSString.newInstance(new byte[0]);
+        assertEquals(0, value.getBytes().length);
+        assertTrue(value.getString().isEmpty());
+        assertFalse(value.isForceHexForm());
+        assertEquals(empty, value);
+        assertEquals(empty.hashCode(), value.hashCode());
     }
 
     /**

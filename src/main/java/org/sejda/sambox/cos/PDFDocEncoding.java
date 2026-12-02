@@ -17,13 +17,10 @@
 
 package org.sejda.sambox.cos;
 
-import static java.util.Objects.nonNull;
+import static java.util.Objects.isNull;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-
-import org.sejda.commons.FastByteArrayOutputStream;
 
 /**
  * The "PDFDocEncoding" encoding. Note that this is *not* a Type 1 font encoding, it is used only within PDF
@@ -136,35 +133,26 @@ final class PDFDocEncoding
     }
 
     /**
-     * @return the given string encoded with PDFDocEncoding or null if the string cannot be encoded
+     * @return the given string encoded with PDFDocEncoding, or null if the string is null or contains characters that cannot
+     * be encoded
      */
     public static byte[] getBytes(String text)
     {
-        if (nonNull(text) && !text.isEmpty())
+        if (isNull(text))
         {
-            try (var out = new FastByteArrayOutputStream(text.length()))
-            {
-                for (int i = 0; i < text.length(); i++)
-                {
-                    char c = text.charAt(i);
-                    Integer code = UNI_TO_CODE.get(c);
-                    if (code == null)
-                    {
-                        return null;
-                    }
-                    try
-                    {
-                        out.write(code);
-                    }
-                    catch (IOException e)
-                    {
-                        return null;
-                    }
-                }
-                return out.toByteArray();
-            }
+            return null;
         }
-        return null;
+        var bytes = new byte[text.length()];
+        for (int i = 0; i < text.length(); i++)
+        {
+            Integer code = UNI_TO_CODE.get(text.charAt(i));
+            if (isNull(code))
+            {
+                return null;
+            }
+            bytes[i] = code.byteValue();
+        }
+        return bytes;
     }
 
 }

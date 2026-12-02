@@ -17,15 +17,15 @@
 
 package org.sejda.sambox.cos;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 /**
  * Test for PDFDocEncoding.
@@ -89,7 +89,7 @@ public class PDFDocEncodingTest
         for (String deviation : deviations)
         {
             COSString cosString = COSString.parseLiteral(deviation);
-            assertEquals(cosString.getString(), deviation);
+            assertEquals(deviation, cosString.getString());
         }
     }
 
@@ -111,9 +111,15 @@ public class PDFDocEncodingTest
     }
 
     @Test
-    public void blankSafe()
+    public void emptyText()
     {
-        assertNull(PDFDocEncoding.getBytes(""));
+        assertArrayEquals(new byte[0], PDFDocEncoding.getBytes(""));
+    }
+
+    @Test
+    public void deviationAboveAsciiRange()
+    {
+        assertArrayEquals(new byte[] { (byte) 0xA0 }, PDFDocEncoding.getBytes("\u20AC"));
     }
 
     /**
