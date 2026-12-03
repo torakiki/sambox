@@ -16,17 +16,18 @@
  */
 package org.sejda.sambox.pdmodel.font;
 
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.util.Objects.nonNull;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -316,7 +317,9 @@ public class FileSystemFontProvider extends FontProvider
             {
                 LOG.warn("Building on-disk font cache, this may take a while");
                 scanFonts(files);
-                Thread.ofVirtual().name("save-font-cache-vt").start(this::saveDiskCache);
+                // non-daemon so the JVM doesn't exit before the cache is saved.
+                Thread.ofPlatform().daemon(false).name("save-font-cache")
+                        .start(this::saveDiskCache);
             }
         }
     }
@@ -369,71 +372,91 @@ public class FileSystemFontProvider extends FontProvider
     }
 
     /**
-     * Saves the font metadata cache to disk.
+     * Saves the font metadata cache to disk. It writes a temporary file in the same directory and moves it in place, so
+     * a reader never sees a partially written cache, even if the JVM exits mid-write.
      */
     private void saveDiskCache()
     {
         try
         {
-            File file = getDiskCacheFile();
-            LOG.debug("Saving font cache to {}", file.getAbsolutePath());
-            try (BufferedWriter writer = new BufferedWriter(new FileWriter(file)))
+            var cache = getDiskCacheFile().toPath().toAbsolutePath();
+            LOG.debug("Saving font cache to {}", cache);
+            // java.io on purpose: it follows the umask, as the cache always did, while
+            // Files.createTempFile creates owner-only files
+            var temp = File.createTempFile(".sambox.cache", ".tmp", cache.getParent().toFile())
+                    .toPath();
+            try
             {
-                for (FSFontInfo fontInfo : fontInfoList)
-                {
-                    writer.write(fontInfo.postScriptName.trim().replace("|", "\\|"));
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    writer.write(fontInfo.format.toString());
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    if (fontInfo.cidSystemInfo != null)
-                    {
-                        writer.write(fontInfo.cidSystemInfo.getRegistry() + '-'
-                                + fontInfo.cidSystemInfo.getOrdering() + '-'
-                                + fontInfo.cidSystemInfo.getSupplement());
-                    }
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    if (fontInfo.usWeightClass > -1)
-                    {
-                        writer.write(Integer.toHexString(fontInfo.usWeightClass));
-                    }
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    if (fontInfo.sFamilyClass > -1)
-                    {
-                        writer.write(Integer.toHexString(fontInfo.sFamilyClass));
-                    }
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    writer.write(Integer.toHexString(fontInfo.ulCodePageRange1));
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    writer.write(Integer.toHexString(fontInfo.ulCodePageRange2));
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    if (fontInfo.macStyle > -1)
-                    {
-                        writer.write(Integer.toHexString(fontInfo.macStyle));
-                    }
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    if (fontInfo.panose != null)
-                    {
-                        byte[] bytes = fontInfo.panose.getBytes();
-                        for (int i = 0; i < 10; i++)
-                        {
-                            String str = Integer.toHexString(bytes[i]);
-                            if (str.length() == 1)
-                            {
-                                writer.write('0');
-                            }
-                            writer.write(str);
-                        }
-                    }
-                    writer.write(FONT_CACHE_SEPARATOR);
-                    writer.write(fontInfo.file.getAbsolutePath());
-                    writer.newLine();
-                }
+                writeDiskCache(temp);
+                Files.move(temp, cache, ATOMIC_MOVE);
+                LOG.info("Finished building on-disk font cache, found {} fonts",
+                        fontInfoList.size());
             }
-            LOG.info("Finished building on-disk font cache, found {} fonts", fontInfoList.size());
+            finally
+            {
+                // no-op after a successful move
+                Files.deleteIfExists(temp);
+            }
         }
-        catch (IOException | SecurityException e)
+        catch (IOException | RuntimeException e)
         {
             LOG.error("Could not write to font cache", e);
+        }
+    }
+
+    private void writeDiskCache(Path file) throws IOException
+    {
+        try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8))
+        {
+            for (FSFontInfo fontInfo : fontInfoList)
+            {
+                writer.write(fontInfo.postScriptName.trim().replace("|", "\\|"));
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(fontInfo.format.toString());
+                writer.write(FONT_CACHE_SEPARATOR);
+                if (fontInfo.cidSystemInfo != null)
+                {
+                    writer.write(fontInfo.cidSystemInfo.getRegistry() + '-'
+                            + fontInfo.cidSystemInfo.getOrdering() + '-'
+                            + fontInfo.cidSystemInfo.getSupplement());
+                }
+                writer.write(FONT_CACHE_SEPARATOR);
+                if (fontInfo.usWeightClass > -1)
+                {
+                    writer.write(Integer.toHexString(fontInfo.usWeightClass));
+                }
+                writer.write(FONT_CACHE_SEPARATOR);
+                if (fontInfo.sFamilyClass > -1)
+                {
+                    writer.write(Integer.toHexString(fontInfo.sFamilyClass));
+                }
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(Integer.toHexString(fontInfo.ulCodePageRange1));
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(Integer.toHexString(fontInfo.ulCodePageRange2));
+                writer.write(FONT_CACHE_SEPARATOR);
+                if (fontInfo.macStyle > -1)
+                {
+                    writer.write(Integer.toHexString(fontInfo.macStyle));
+                }
+                writer.write(FONT_CACHE_SEPARATOR);
+                if (fontInfo.panose != null)
+                {
+                    byte[] bytes = fontInfo.panose.getBytes();
+                    for (int i = 0; i < 10; i++)
+                    {
+                        String str = Integer.toHexString(bytes[i]);
+                        if (str.length() == 1)
+                        {
+                            writer.write('0');
+                        }
+                        writer.write(str);
+                    }
+                }
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(fontInfo.file.getAbsolutePath());
+                writer.newLine();
+            }
         }
     }
 
@@ -462,7 +485,8 @@ public class FileSystemFontProvider extends FontProvider
 
         if (fileExists)
         {
-            try (BufferedReader reader = new BufferedReader(new FileReader(file)))
+            try (BufferedReader reader = new BufferedReader(
+                    new FileReader(file, StandardCharsets.UTF_8)))
             {
                 String line;
                 while ((line = reader.readLine()) != null)

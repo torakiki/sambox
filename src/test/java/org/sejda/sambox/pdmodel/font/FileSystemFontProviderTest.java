@@ -16,17 +16,23 @@
  */
 package org.sejda.sambox.pdmodel.font;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The test fonts are synthetic, two glyphs each: cff2.otf has CFF2 outlines (no 'CFF ' table),
@@ -36,6 +42,8 @@ public class FileSystemFontProviderTest
 {
     private static final String CFF2_FONT = "SamboxTestCFF2-Regular";
     private static final String TTF_FONT = "SamboxTestTTF-Regular";
+
+    private final CompletableFuture<Thread> saveThread = new CompletableFuture<>();
 
     @Test
     public void cff2FontIsIgnored() throws Exception
@@ -57,13 +65,87 @@ public class FileSystemFontProviderTest
         assertTrue(names.contains(TTF_FONT));
     }
 
+    @Test
+    public void cacheIsSaved(@TempDir Path dir) throws Exception
+    {
+        var cache = dir.resolve(".sambox.cache");
+        var fonts = provider("cff2-and-ttf.ttc", cache.toFile()).getFontInfo();
+        awaitCacheSaved();
+
+        assertEquals(fonts.size(), Files.readAllLines(cache).size());
+    }
+
+    /**
+     * FontMapperImpl scans the fonts on a virtual thread, which is a daemon thread. The thread
+     * saving the cache must not inherit that, or the JVM could exit before the cache is saved.
+     */
+    @Test
+    public void cacheIsSavedByNonDaemonThreadWhenCallerIsDaemon(@TempDir Path dir) throws Exception
+    {
+        var provider = provider("cff2-and-ttf.ttc", dir.resolve(".sambox.cache").toFile());
+        Thread.ofVirtual().start(provider::getFontInfo).join();
+
+        assertFalse(awaitCacheSaved().isDaemon());
+    }
+
+    @Test
+    public void noTemporaryFileIsLeftAfterSave(@TempDir Path dir) throws Exception
+    {
+        var cache = dir.resolve(".sambox.cache");
+        provider("cff2-and-ttf.ttc", cache.toFile()).getFontInfo();
+        awaitCacheSaved();
+
+        try (var files = Files.list(dir))
+        {
+            assertEquals(List.of(cache), files.toList());
+        }
+    }
+
+    /**
+     * The cache is written to a temporary file and moved in place: it must not keep the owner-only
+     * permissions temporary files usually get.
+     */
+    @Test
+    public void cacheHasTheSamePermissionsAsAnyNewFile(@TempDir Path dir) throws Exception
+    {
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        var cache = dir.resolve(".sambox.cache");
+        provider("cff2-and-ttf.ttc", cache.toFile()).getFontInfo();
+        awaitCacheSaved();
+
+        var newFile = Files.createFile(dir.resolve("new"));
+        assertEquals(Files.getPosixFilePermissions(newFile), Files.getPosixFilePermissions(cache));
+    }
+
+    @Test
+    public void temporaryFileIsDeletedWhenSaveFails(@TempDir Path dir) throws Exception
+    {
+        // a non-empty directory where the cache file should be, so the cache can't be moved in place
+        var cache = Files.createDirectory(dir.resolve(".sambox.cache"));
+        Files.createFile(cache.resolve("content"));
+
+        assertEquals(2, provider("cff2-and-ttf.ttc", cache.toFile()).getFontInfo().size());
+        awaitCacheSaved();
+
+        try (var files = Files.list(dir))
+        {
+            assertEquals(List.of(cache), files.toList());
+        }
+    }
+
     private List<String> scan(String fontResource) throws IOException, URISyntaxException
     {
-        File font = new File(getClass().getResource(fontResource).toURI());
         File cache = File.createTempFile("sambox", ".cache");
         cache.deleteOnExit();
+        return provider(fontResource, cache).getFontInfo().stream().map(FontInfo::getPostScriptName)
+                .collect(Collectors.toList());
+    }
 
-        FileSystemFontProvider victim = new FileSystemFontProvider()
+    private FileSystemFontProvider provider(String fontResource, File cache)
+            throws URISyntaxException
+    {
+        File font = new File(getClass().getResource(fontResource).toURI());
+        return new FileSystemFontProvider()
         {
             @Override
             protected List<File> findFontFiles()
@@ -74,10 +156,23 @@ public class FileSystemFontProviderTest
             @Override
             protected File getDiskCacheFile()
             {
+                // the save asks for the cache file from its own thread
+                if ("save-font-cache".equals(Thread.currentThread().getName()))
+                {
+                    saveThread.complete(Thread.currentThread());
+                }
                 return cache;
             }
         };
-        return victim.getFontInfo().stream().map(FontInfo::getPostScriptName)
-                .collect(Collectors.toList());
+    }
+
+    /**
+     * @return the thread that saved the cache, once it has finished
+     */
+    private Thread awaitCacheSaved() throws Exception
+    {
+        var thread = saveThread.get(10, SECONDS);
+        thread.join();
+        return thread;
     }
 }
