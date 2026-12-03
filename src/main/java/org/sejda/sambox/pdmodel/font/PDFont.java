@@ -178,8 +178,7 @@ public abstract class PDFont extends PDDictionaryWrapper
     }
 
     /**
-     * Reads a CMap given a COS Stream or Name. May return null if a predefined CMap does not
-     * exist.
+     * Reads a CMap given a COS Stream or Name.
      *
      * @param base COSName or COSStream
      */

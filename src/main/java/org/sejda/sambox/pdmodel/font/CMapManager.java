@@ -17,16 +17,16 @@
 package org.sejda.sambox.pdmodel.font;
 
 import static java.util.Objects.nonNull;
+import static org.sejda.commons.util.RequireUtils.requireIOCondition;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import org.apache.fontbox.cmap.CMap;
 import org.apache.fontbox.cmap.CMapParser;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * CMap resource loader and cache.
@@ -35,21 +35,23 @@ public final class CMapManager
 {
     private static final Map<String, CMap> CMAP_CACHE = new ConcurrentHashMap<>();
 
-    private static final Logger LOG = LoggerFactory.getLogger(CMapManager.class);
+    private static final Pattern PREDEFINED_CMAP_NAME = Pattern.compile("[A-Za-z0-9-]+");
 
     private CMapManager()
     {
     }
 
     /**
-     * Fetches the predefined CMap from disk (or cache).
+     * Returns the predefined CMap with the given name. Only letters, digits and hyphens are
+     * accepted, so a name read from a document can't reach other classpath resources.
      *
-     * @param cMapName CMap name
-     * @return The predefined CMap, never null.
-     * @throws IOException
+     * @return the predefined CMap, never null
+     * @throws IOException if the name is not valid or the CMap can't be loaded
      */
     public static CMap getPredefinedCMap(String cMapName) throws IOException
     {
+        requireIOCondition(nonNull(cMapName) && PREDEFINED_CMAP_NAME.matcher(cMapName).matches(),
+                "Invalid predefined CMap name: " + cMapName);
         CMap cmap = CMAP_CACHE.get(cMapName);
         if (cmap != null)
         {
@@ -57,15 +59,12 @@ public final class CMapManager
         }
 
         CMap targetCmap = new CMapParser().parsePredefined(cMapName);
-
-        // limit the cache to predefined CMaps
-        CMAP_CACHE.put(targetCmap.getName(), targetCmap);
+        CMAP_CACHE.put(cMapName, targetCmap);
         return targetCmap;
     }
 
     /**
-     * @param cMapStream the CMap to be read
-     * @return the parsed CMap
+     * @return the CMap parsed from the stream, null if the stream is null
      */
     public static CMap parseCMap(InputStream cMapStream) throws IOException
     {

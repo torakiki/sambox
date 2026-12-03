@@ -1,0 +1,81 @@
+/*
+ * Created on 03/12/26
+ * Copyright 2026 by Sober Lemur S.r.l. (info@soberlemur.com).
+ *
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.sejda.sambox.pdmodel.font;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSStream;
+
+class PDType0FontTest
+{
+    // what a document gets with /#2FMETA-INF#2FNOTICE
+    private static final COSName FORGED_NAME = COSName.getPDFName("/META-INF/NOTICE");
+
+    @Test
+    @DisplayName("A Type0 font whose Encoding names a classpath resource fails to load with an IOException")
+    void forgedEncodingName() throws IOException
+    {
+        var font = type0Font(FORGED_NAME);
+        var e = assertThrows(IOException.class, () -> new PDType0Font(font));
+        assertEquals("Invalid predefined CMap name: " + FORGED_NAME.getName(), e.getMessage());
+    }
+
+    @Test
+    @DisplayName("A Type0 font whose ToUnicode names a classpath resource loads without its ToUnicode CMap")
+    void forgedToUnicodeName() throws IOException
+    {
+        var font = type0Font(COSName.IDENTITY_H);
+        font.setItem(COSName.TO_UNICODE, FORGED_NAME);
+        assertEquals("LiberationSans", new PDType0Font(font).getName());
+    }
+
+    /**
+     * @return a Type0 font dictionary with the given Encoding and LiberationSans embedded in its
+     * CIDFontType2 descendant
+     */
+    private static COSDictionary type0Font(COSName encoding) throws IOException
+    {
+        var fontFile = new COSStream();
+        try (var out = fontFile.createFilteredStream(); var ttf = PDType0FontTest.class.getResourceAsStream(
+                "/org/sejda/sambox/resources/ttf/LiberationSans-Regular.ttf"))
+        {
+            ttf.transferTo(out);
+        }
+        var fontName = COSName.getPDFName("LiberationSans");
+        var descriptor = COSDictionary.of(COSName.TYPE, COSName.FONT_DESC, COSName.FONT_NAME,
+                fontName, COSName.FONT_FILE2, fontFile);
+        var descendant = COSDictionary.of(COSName.TYPE, COSName.FONT, COSName.SUBTYPE,
+                COSName.CID_FONT_TYPE2, COSName.BASE_FONT, fontName);
+        descendant.setItem(COSName.FONT_DESC, descriptor);
+        var font = COSDictionary.of(COSName.TYPE, COSName.FONT, COSName.SUBTYPE, COSName.TYPE0,
+                COSName.BASE_FONT, fontName);
+        font.setItem(COSName.ENCODING, encoding);
+        font.setItem(COSName.DESCENDANT_FONTS, new COSArray(descendant));
+        return font;
+    }
+}
