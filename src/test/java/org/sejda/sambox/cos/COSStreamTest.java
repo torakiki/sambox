@@ -542,6 +542,54 @@ public class COSStreamTest
         assertTrue(stream.hasFilter(COSName.JPX_DECODE));
     }
 
+    @Test
+    @DisplayName("removeCompression does nothing when the array also contains CCITTFaxDecode")
+    public void testRemoveCompressionLeavesCCITTFaxUntouched() throws IOException
+    {
+        byte[] testString = "CCITT test data".getBytes(StandardCharsets.US_ASCII);
+        COSStream stream = createStream(testString,
+                new COSArray(COSName.FLATE_DECODE, COSName.CCITTFAX_DECODE));
+        assertFalse(stream.removeCompression());
+        assertTrue(stream.hasFilter(COSName.FLATE_DECODE));
+        assertTrue(stream.hasFilter(COSName.CCITTFAX_DECODE));
+    }
+
+    @Test
+    @DisplayName("removeCompression does nothing when the array also contains a filter it doesn't know")
+    public void testRemoveCompressionLeavesUnknownFilterUntouched() throws IOException
+    {
+        byte[] testString = "Unknown filter test data".getBytes(StandardCharsets.US_ASCII);
+        var unknown = COSName.getPDFName("UnknownDecode");
+        COSStream stream = createStream(testString, new COSArray(COSName.FLATE_DECODE, unknown));
+        assertFalse(stream.removeCompression());
+        assertTrue(stream.hasFilter(COSName.FLATE_DECODE));
+        assertTrue(stream.hasFilter(unknown));
+    }
+
+    @Test
+    @DisplayName("removeCompression does nothing when the array contains a null")
+    public void testRemoveCompressionLeavesArrayWithNullUntouched() throws IOException
+    {
+        byte[] testString = "Null filter test data".getBytes(StandardCharsets.US_ASCII);
+        COSStream stream = createStream(testString,
+                new COSArray(COSName.FLATE_DECODE, null, COSNull.NULL));
+        assertFalse(stream.removeCompression());
+        assertTrue(stream.hasFilter(COSName.FLATE_DECODE));
+    }
+
+    @Test
+    @DisplayName("removeCompression removes FlateDecode and keeps RunLengthDecode, which can be re-encoded")
+    public void testRemoveCompressionKeepsRunLength() throws IOException
+    {
+        byte[] testString = "AAAAAAAABBBBBBBBBCDEFGGGGGGGG".getBytes(StandardCharsets.US_ASCII);
+        COSStream stream = createStream(testString,
+                new COSArray(COSName.FLATE_DECODE, COSName.RUN_LENGTH_DECODE));
+        assertTrue(stream.removeCompression());
+        assertFalse(stream.hasFilter(COSName.FLATE_DECODE));
+        assertTrue(stream.hasFilter(COSName.RUN_LENGTH_DECODE));
+        validateEncoded(stream, encodeData(testString, COSName.RUN_LENGTH_DECODE));
+    }
+
     private static byte[] encodeData(byte[] original, COSName filter) throws IOException
     {
         Filter encodingFilter = FilterFactory.INSTANCE.getFilter(filter);

@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import org.sejda.commons.FastByteArrayOutputStream;
 import org.sejda.commons.util.IOUtils;
@@ -55,9 +56,12 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
             COSName.ASCII_HEX_DECODE_ABBREVIATION, COSName.ASCII85_DECODE,
             COSName.ASCII85_DECODE_ABBREVIATION);
 
-    // filters whose Filter#encode is not implemented: their stream can be decoded but not re-encoded
-    private static final Set<COSName> DECODE_ONLY = Set.of(COSName.JBIG2_DECODE, COSName.DCT_DECODE,
-            COSName.DCT_DECODE_ABBREVIATION, COSName.JPX_DECODE, COSName.BROTLI_DECODE);
+    // filters that can be re-encoded without their DecodeParms, so they can stay in the chain when the compression is
+    // removed
+    private static final Set<COSName> REENCODABLE = Set.of(COSName.ASCII_HEX_DECODE,
+            COSName.ASCII_HEX_DECODE_ABBREVIATION, COSName.ASCII85_DECODE,
+            COSName.ASCII85_DECODE_ABBREVIATION, COSName.RUN_LENGTH_DECODE,
+            COSName.RUN_LENGTH_DECODE_ABBREVIATION);
 
     private static final Logger LOG = LoggerFactory.getLogger(COSStream.class);
 
@@ -509,31 +513,20 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
         return COSName.FLATE_DECODE.equals(filter) || COSName.LZW_DECODE.equals(filter);
     }
 
-    private static boolean isDecodeOnly(COSName filter)
+    private static boolean canRemoveCompression(COSArray filters)
     {
-        return isNull(filter) || DECODE_ONLY.contains(filter);
-    }
-
-    private static boolean containsDecodeOnlyFilter(COSArray filters)
-    {
-        for (int i = 0; i < filters.size(); i++)
-        {
-            if (isDecodeOnly(filters.getObject(i, COSName.class)))
-            {
-                return true;
-            }
-        }
-        return false;
+        return IntStream.range(0, filters.size()).mapToObj(i -> filters.getObject(i, COSName.class))
+                .allMatch(f -> nonNull(f) && (isCompressionFilter(f) || REENCODABLE.contains(f)));
     }
 
     /**
      * Removes all compression filters (FlateDecode and LZWDecode) from the current filter list.
      * When a filter is part of an array, the corresponding DecodeParms/DP entry at the same index
-     * is also removed. Does nothing and returns false if the filter array contains a filter whose
-     * encoding is not implemented (JBIG2Decode, DCTDecode, JPXDecode, BrotliDecode), since removing another
-     * filter from the array would require that filter to be re-encoded later. This is very unlikely
-     * since it doesn't make much sense to apply compression to an already compressed image format,
-     * but it's allowed by the spec.
+     * is also removed. The remaining filters are re-encoded when the stream is written, so this does nothing and
+     * returns false if the filter array contains a filter other than ASCIIHexDecode, ASCII85Decode and RunLengthDecode,
+     * the only ones that can be encoded without their DecodeParms. Image filters (JBIG2Decode, DCTDecode, JPXDecode,
+     * CCITTFaxDecode), Crypt, BrotliDecode and unknown filters are left untouched. Compression on top of those is very
+     * unlikely, but allowed by the spec.
      *
      * @return true if at least one compression filter was present and was removed
      */
@@ -548,7 +541,7 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
                 removeItems(COSName.DECODE_PARMS, COSName.DP);
                 return true;
             }
-            if (filters instanceof COSArray array && !containsDecodeOnlyFilter(array))
+            if (filters instanceof COSArray array && canRemoveCompression(array))
             {
                 var newFilters = new COSArray();
                 var params = getDictionaryObject(COSName.DECODE_PARMS, COSName.DP, COSArray.class);
