@@ -369,7 +369,8 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
             InputStream input = startingFrom;
             for (int i = filters.size() - 1; i >= 0; i--)
             {
-                COSName filterName = (COSName) filters.getObject(i);
+                COSName filterName = filters.getObject(i, COSName.class);
+                requireIOCondition(nonNull(filterName), "Invalid filter type at index " + i);
                 tmpResult = encode(filterName, input);
                 input = new MyByteArrayInputStream(tmpResult);
             }

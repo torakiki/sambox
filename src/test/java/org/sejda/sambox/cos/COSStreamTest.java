@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -590,6 +591,16 @@ public class COSStreamTest
         assertFalse(stream.hasFilter(COSName.FLATE_DECODE));
         assertTrue(stream.hasFilter(COSName.RUN_LENGTH_DECODE));
         validateEncoded(stream, encodeData(testString, COSName.RUN_LENGTH_DECODE));
+    }
+
+    @Test
+    @DisplayName("encoding fails with an IOException when the filter array contains something that is not a name")
+    public void testEncodeFilterArrayWithInvalidType() throws IOException
+    {
+        byte[] testString = "Invalid filter test data".getBytes(StandardCharsets.US_ASCII);
+        COSStream stream = createStream(testString,
+                new COSArray(COSName.ASCII_HEX_DECODE, COSInteger.get(3)));
+        assertThrows(IOException.class, stream::getFilteredStream);
     }
 
     @Test
