@@ -63,6 +63,7 @@ public class FileSystemFontProvider extends FontProvider
     private static final Logger LOG = LoggerFactory.getLogger(FileSystemFontProvider.class);
 
     private final List<FSFontInfo> fontInfoList = new ArrayList<>();
+    private boolean initialized;
 
     private static class FSFontInfo extends FontInfo
     {
@@ -736,10 +737,17 @@ public class FileSystemFontProvider extends FontProvider
         }
     }
 
+    /**
+     * Searches the system for fonts on the first call, later calls return the same list.
+     */
     @Override
-    public List<? extends FontInfo> getFontInfo()
+    public synchronized List<? extends FontInfo> getFontInfo()
     {
-        initialize();
+        if (!initialized)
+        {
+            initialize();
+            initialized = true;
+        }
         return fontInfoList;
     }
 }

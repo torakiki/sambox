@@ -29,7 +29,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -131,6 +133,32 @@ public class FileSystemFontProviderTest
         {
             assertEquals(List.of(cache), files.toList());
         }
+    }
+
+    @Test
+    public void secondCallReturnsTheSameFonts(@TempDir Path dir) throws Exception
+    {
+        var provider = provider("cff2-and-ttf.ttc", dir.resolve(".sambox.cache").toFile());
+        var first = List.copyOf(provider.getFontInfo());
+        awaitCacheSaved();
+
+        assertEquals(first, provider.getFontInfo());
+    }
+
+    @Test
+    public void concurrentCallsGetEachFontOnce(@TempDir Path dir) throws Exception
+    {
+        var provider = provider("cff2-and-ttf.ttc", dir.resolve(".sambox.cache").toFile());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor())
+        {
+            var sizes = Stream.generate(() -> executor.submit(() -> provider.getFontInfo().size()))
+                    .limit(8).toList();
+            for (var size : sizes)
+            {
+                assertEquals(2, size.get());
+            }
+        }
+        awaitCacheSaved();
     }
 
     private List<String> scan(String fontResource) throws IOException, URISyntaxException
