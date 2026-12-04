@@ -510,7 +510,8 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
 
     private static boolean isCompressionFilter(COSName filter)
     {
-        return COSName.FLATE_DECODE.equals(filter) || COSName.LZW_DECODE.equals(filter);
+        return COSName.FLATE_DECODE.equals(filter) || COSName.LZW_DECODE.equals(filter)
+                || COSName.BROTLI_DECODE.equals(filter);
     }
 
     private static boolean canRemoveCompression(COSArray filters)
@@ -520,12 +521,12 @@ public class COSStream extends COSDictionary implements Closeable, Encryptable
     }
 
     /**
-     * Removes all compression filters (FlateDecode and LZWDecode) from the current filter list.
+     * Removes all compression filters (FlateDecode, LZWDecode and BrotliDecode) from the current filter list.
      * When a filter is part of an array, the corresponding DecodeParms/DP entry at the same index
      * is also removed. The remaining filters are re-encoded when the stream is written, so this does nothing and
      * returns false if the filter array contains a filter other than ASCIIHexDecode, ASCII85Decode and RunLengthDecode,
      * the only ones that can be encoded without their DecodeParms. Image filters (JBIG2Decode, DCTDecode, JPXDecode,
-     * CCITTFaxDecode), Crypt, BrotliDecode and unknown filters are left untouched. Compression on top of those is very
+     * CCITTFaxDecode), Crypt and unknown filters are left untouched. Compression on top of those is very
      * unlikely, but allowed by the spec.
      *
      * @return true if at least one compression filter was present and was removed

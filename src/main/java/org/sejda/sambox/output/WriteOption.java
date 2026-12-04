@@ -40,7 +40,7 @@ public enum WriteOption
      */
     COMPRESS_STREAMS,
     /**
-     * Removes a Flate and LZW filters from the streams if present. Writes streams uncompressed so
+     * Removes Flate, LZW and Brotli filters from the streams if present. Writes streams uncompressed so
      * that they can be inspected with a simple text or hex editor. Something similar is available
      * in many tools (qpdf, pdftk, mutool ...).
      * <p>For all PDF objects and the xref table to be fully visible,

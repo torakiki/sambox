@@ -41,6 +41,8 @@ public class COSStreamTest
     // predictor type (2) and holds the difference with the previous row
     private static final byte[] PREDICTED = { 2, 1, 2, 3, 2, 3, 3, 3 };
     private static final byte[] PREDICTOR_DECODED = { 1, 2, 3, 4, 5, 6 };
+    // what brotli-predictor.br holds, once decompressed and with its PNG predictor (4 columns) undone
+    private static final byte[] BROTLI_PREDICTOR_DECODED = { 10, 20, 30, 40, 15, 25, 35, 45 };
 
     /**
      * Tests encoding of a stream without any filter applied.
@@ -588,6 +590,49 @@ public class COSStreamTest
         assertFalse(stream.hasFilter(COSName.FLATE_DECODE));
         assertTrue(stream.hasFilter(COSName.RUN_LENGTH_DECODE));
         validateEncoded(stream, encodeData(testString, COSName.RUN_LENGTH_DECODE));
+    }
+
+    @Test
+    @DisplayName("removeCompression removes BrotliDecode and decodes the stream using its DecodeParms")
+    public void testRemoveCompressionBrotliWithPredictor() throws IOException
+    {
+        var stream = createPredictedStream(COSName.BROTLI_DECODE, COSName.DECODE_PARMS,
+                brotliPredictorParms(), brotliPredicted());
+        assertTrue(stream.removeCompression());
+        assertNull(stream.getItem(COSName.FILTER));
+        assertNull(stream.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP));
+        validateDecoded(stream, BROTLI_PREDICTOR_DECODED);
+    }
+
+    @Test
+    @DisplayName("removeCompression removes BrotliDecode from a COSArray, leaving other filters")
+    public void testRemoveCompressionBrotliInArray() throws IOException
+    {
+        var stream = createPredictedStream(
+                new COSArray(COSName.ASCII_HEX_DECODE, COSName.BROTLI_DECODE), COSName.DECODE_PARMS,
+                new COSArray(COSNull.NULL, brotliPredictorParms()),
+                encodeData(brotliPredicted(), COSName.ASCII_HEX_DECODE));
+        assertTrue(stream.removeCompression());
+        assertFalse(stream.hasFilter(COSName.BROTLI_DECODE));
+        assertTrue(stream.hasFilter(COSName.ASCII_HEX_DECODE));
+        assertNull(stream.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP));
+        validateDecoded(stream, BROTLI_PREDICTOR_DECODED);
+    }
+
+    private byte[] brotliPredicted() throws IOException
+    {
+        try (var in = getClass().getResourceAsStream("/sambox/brotli-predictor.br"))
+        {
+            return in.readAllBytes();
+        }
+    }
+
+    private static COSDictionary brotliPredictorParms()
+    {
+        var parms = new COSDictionary();
+        parms.setInt(COSName.PREDICTOR, 15);
+        parms.setInt(COSName.COLUMNS, 4);
+        return parms;
     }
 
     private static byte[] encodeData(byte[] original, COSName filter) throws IOException
