@@ -177,6 +177,19 @@ public class FileSystemFontProviderTest
         awaitCacheSaved();
     }
 
+    /**
+     * gcid.ttf is the TrueType test font with an Apple 'gcid' table for Adobe-Japan1. Its
+     * supplement is 0x8106, so that both bytes and the sign of the first one matter.
+     */
+    @Test
+    public void gcidSupplementIsRead(@TempDir Path dir) throws Exception
+    {
+        var fonts = provider("gcid.ttf", dir.resolve(".sambox.cache").toFile()).getFontInfo();
+        awaitCacheSaved();
+
+        assertEquals(0x8106, fonts.getFirst().getCIDSystemInfo().getSupplement());
+    }
+
     private List<String> scan(String fontResource) throws IOException, URISyntaxException
     {
         File cache = File.createTempFile("sambox", ".cache");
