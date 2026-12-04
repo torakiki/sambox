@@ -17,6 +17,7 @@
 package org.sejda.sambox.pdmodel.font;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -75,6 +76,21 @@ public class FileSystemFontProviderTest
         awaitCacheSaved();
 
         assertEquals(fonts.size(), Files.readAllLines(cache).size());
+    }
+
+    /**
+     * panose-high-bit.ttf is the TrueType test font with a panose weight of 0x85.
+     */
+    @Test
+    public void panoseIsTheSameWhenReadFromTheCache(@TempDir Path dir) throws Exception
+    {
+        var cache = dir.resolve(".sambox.cache").toFile();
+        var scanned = provider("panose-high-bit.ttf", cache).getFontInfo().getFirst().getPanose();
+        awaitCacheSaved();
+        var cached = provider("panose-high-bit.ttf", cache).getFontInfo().getFirst().getPanose();
+
+        assertEquals(0x85, scanned.getWeight() & 0xFF);
+        assertArrayEquals(scanned.getBytes(), cached.getBytes());
     }
 
     /**
