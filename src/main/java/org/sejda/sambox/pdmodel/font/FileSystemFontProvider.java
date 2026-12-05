@@ -351,6 +351,7 @@ public class FileSystemFontProvider extends FontProvider
             catch (Exception e) // TTF parser is buggy
             {
                 LOG.warn("Unable to load font file: " + file, e);
+                fontInfoList.add(new FSIgnored(file, FontFormat.TTF, "*skipexception*"));
             }
         }
     }

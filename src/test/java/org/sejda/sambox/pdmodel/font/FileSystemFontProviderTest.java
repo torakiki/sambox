@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -190,6 +191,25 @@ public class FileSystemFontProviderTest
         assertEquals(0x8106, fonts.getFirst().getCIDSystemInfo().getSupplement());
     }
 
+    /**
+     * A file the parsers reject is still recorded, so that it lands in the disk cache and is not
+     * scanned every time.
+     */
+    @Test
+    public void unparseableFontsAreCached(@TempDir Path dir) throws Exception
+    {
+        var fonts = new ArrayList<File>();
+        for (var name : List.of("broken.ttf", "broken.otf", "broken.ttc", "broken.pfb"))
+        {
+            fonts.add(Files.writeString(dir.resolve(name), "not a font").toFile());
+        }
+        var cache = dir.resolve(".sambox.cache");
+        provider(fonts, cache.toFile()).getFontInfo();
+        awaitCacheSaved();
+
+        assertEquals(fonts.size(), Files.readAllLines(cache).size());
+    }
+
     private List<String> scan(String fontResource) throws IOException, URISyntaxException
     {
         File cache = File.createTempFile("sambox", ".cache");
@@ -201,13 +221,17 @@ public class FileSystemFontProviderTest
     private FileSystemFontProvider provider(String fontResource, File cache)
             throws URISyntaxException
     {
-        File font = new File(getClass().getResource(fontResource).toURI());
+        return provider(List.of(new File(getClass().getResource(fontResource).toURI())), cache);
+    }
+
+    private FileSystemFontProvider provider(List<File> fonts, File cache)
+    {
         return new FileSystemFontProvider()
         {
             @Override
             protected List<File> findFontFiles()
             {
-                return List.of(font);
+                return fonts;
             }
 
             @Override
