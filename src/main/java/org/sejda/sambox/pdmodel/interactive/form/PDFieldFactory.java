@@ -17,7 +17,10 @@
 
 package org.sejda.sambox.pdmodel.interactive.form;
 
+import static java.util.Objects.nonNull;
+
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -68,6 +71,11 @@ public final class PDFieldFactory
     public static PDField createField(PDAcroForm form, COSDictionary field,
             PDNonTerminalField parent)
     {
+        // a non terminal field might have a field type that applies to its descendants, so we check it first (PDFBOX-3898)
+        if (hasKidFields(field))
+        {
+            return new PDNonTerminalField(form, field, parent);
+        }
         String fieldType = findFieldType(field);
         if (FIELD_TYPE_CHOICE.equals(fieldType))
         {
@@ -86,6 +94,20 @@ public final class PDFieldFactory
             return createButtonSubType(form, field, parent);
         }
         return new PDNonTerminalField(form, field, parent);
+    }
+
+    /**
+     * @return true if any of the kids is a field: it has a field name and its Parent is the given
+     * field, as Acrobat reads it. Other kids are widget annotations
+     */
+    private static boolean hasKidFields(COSDictionary field)
+    {
+        COSArray kids = field.getDictionaryObject(COSName.KIDS, COSArray.class);
+        return nonNull(kids) && kids.stream().filter(Objects::nonNull).map(COSBase::getCOSObject)
+                .anyMatch(kid -> kid instanceof COSDictionary dictionary && nonNull(
+                        dictionary.getString(COSName.T))
+                        && dictionary.getDictionaryObject(COSName.PARENT, COSDictionary.class)
+                        == field);
     }
 
     public static PDNonTerminalField createNonTerminalField(PDAcroForm form, COSDictionary field,

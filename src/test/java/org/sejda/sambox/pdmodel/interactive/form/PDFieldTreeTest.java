@@ -20,11 +20,15 @@ import static org.junit.Assert.assertEquals;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.sejda.io.SeekableSources;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
 
@@ -89,6 +93,83 @@ public class PDFieldTreeTest
         StringBuilder builder = new StringBuilder();
         form.getFieldTree().stream().map(PDField::getPartialName).forEach(builder::append);
         assertEquals("FBADCEGIH", builder.toString());
+    }
+
+    @Test
+    public void loopInKidsVisitedOnce()
+    {
+        var first = new COSDictionary();
+        first.setString(COSName.T, "First");
+        var second = new COSDictionary();
+        second.setString(COSName.T, "Second");
+        first.setItem(COSName.KIDS, new COSArray(second));
+        second.setItem(COSName.PARENT, first);
+        second.setItem(COSName.KIDS, new COSArray(first));
+        first.setItem(COSName.PARENT, second);
+        PDAcroForm form = formWithFields(first);
+        assertEquals(List.of("Second", "First"), partialNames(form.getFieldTree()));
+        assertEquals(List.of("First", "Second"),
+                form.getFieldTree().stream().map(PDField::getPartialName).toList());
+    }
+
+    @Test
+    public void rootFieldAlsoKidVisitedOnce()
+    {
+        var kid = kidWithParent();
+        PDAcroForm form = formWithFields(
+                kid.getDictionaryObject(COSName.PARENT, COSDictionary.class), kid);
+        assertEquals(List.of("Kid", "Parent"), partialNames(form.getFieldTree()));
+        assertEquals(List.of("Parent", "Kid"),
+                form.getFieldTree().stream().map(PDField::getPartialName).toList());
+    }
+
+    /**
+     * A kid listed among the root fields before its parent is still visited as a kid, where it gets
+     * its fully qualified name.
+     */
+    @Test
+    public void rootFieldListedBeforeItsParent()
+    {
+        var kid = kidWithParent();
+        PDAcroForm form = formWithFields(kid,
+                kid.getDictionaryObject(COSName.PARENT, COSDictionary.class));
+        assertEquals(List.of("Parent.Kid", "Parent"), fullyQualifiedNames(form.getFieldTree()));
+        assertEquals(List.of("Parent", "Parent.Kid"),
+                form.getFieldTree().stream().map(PDField::getFullyQualifiedName).toList());
+    }
+
+    /**
+     * @return a text field named Kid, whose Parent is a field named Parent
+     */
+    private static COSDictionary kidWithParent()
+    {
+        var kid = COSDictionary.of(COSName.FT, COSName.TX);
+        kid.setString(COSName.T, "Kid");
+        var parent = COSDictionary.of(COSName.KIDS, new COSArray(kid));
+        parent.setString(COSName.T, "Parent");
+        kid.setItem(COSName.PARENT, parent);
+        return kid;
+    }
+
+    private static PDAcroForm formWithFields(COSDictionary... fields)
+    {
+        PDAcroForm form = new PDAcroForm(new PDDocument());
+        form.getCOSObject().setItem(COSName.FIELDS, new COSArray(fields));
+        return form;
+    }
+
+    private static List<String> partialNames(PDFieldTree tree)
+    {
+        List<String> names = new ArrayList<>();
+        tree.forEach(field -> names.add(field.getPartialName()));
+        return names;
+    }
+
+    private static List<String> fullyQualifiedNames(PDFieldTree tree)
+    {
+        List<String> names = new ArrayList<>();
+        tree.forEach(field -> names.add(field.getFullyQualifiedName()));
+        return names;
     }
 
     /**

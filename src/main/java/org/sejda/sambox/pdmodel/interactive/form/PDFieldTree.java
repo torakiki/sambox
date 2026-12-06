@@ -16,23 +16,35 @@
  */
 package org.sejda.sambox.pdmodel.interactive.form;
 
+import static java.util.Comparator.comparing;
+import static java.util.Objects.nonNull;
 import static org.sejda.commons.util.RequireUtils.requireNotNullArg;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
+
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSName;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The field tree allowing a post-order iteration of the nodes.
  */
 public class PDFieldTree implements Iterable<PDField>
 {
+    private static final Logger LOG = LoggerFactory.getLogger(PDFieldTree.class);
+
     private final PDAcroForm acroForm;
 
     /**
@@ -59,10 +71,12 @@ public class PDFieldTree implements Iterable<PDField>
     private static final class FieldIterator implements Iterator<PDField>
     {
         private final Queue<PDField> queue = new ArrayDeque<>();
+        private final Set<COSDictionary> visited = Collections.newSetFromMap(
+                new IdentityHashMap<>());
 
         private FieldIterator(PDAcroForm form)
         {
-            for (PDField field : form.getFields())
+            for (PDField field : rootFields(form))
             {
                 enqueueKids(field);
             }
@@ -88,16 +102,49 @@ public class PDFieldTree implements Iterable<PDField>
 
         private void enqueueKids(PDField node)
         {
-            if (node instanceof PDNonTerminalField)
+            if (firstVisit(node, visited))
             {
-                List<PDField> kids = ((PDNonTerminalField) node).getChildren();
-                for (PDField kid : kids)
+                if (node instanceof PDNonTerminalField nonTerminal)
                 {
-                    enqueueKids(kid);
+                    nonTerminal.getChildren().forEach(this::enqueueKids);
                 }
+                queue.add(node);
             }
-            queue.add(node);
         }
+    }
+
+    /**
+     * @return the root fields, those with a Parent last. A field with a Parent is not a root: this
+     * way it is visited as a kid when its parent leads to it, and as a root only when nothing else
+     * does.
+     */
+    private static List<PDField> rootFields(PDAcroForm form)
+    {
+        return form.getFields().stream().sorted(comparing(PDFieldTree::hasParent)).toList();
+    }
+
+    private static boolean hasParent(PDField field)
+    {
+        return nonNull(
+                field.getCOSObject().getDictionaryObject(COSName.PARENT, COSDictionary.class));
+    }
+
+    /**
+     * PDFBOX-5044: a field reachable more than once, for example through a loop in the Kids, is
+     * visited only once. The set holds the dictionaries because a new PDField is created each
+     * time.
+     *
+     * @return true if the field was not visited yet
+     */
+    private static boolean firstVisit(PDField field, Set<COSDictionary> visited)
+    {
+        boolean first = visited.add(field.getCOSObject());
+        if (!first)
+        {
+            LOG.warn("Field '{}' already exists elsewhere, ignored to avoid recursion",
+                    field.getFullyQualifiedName());
+        }
+        return first;
     }
 
     /**
@@ -115,10 +162,12 @@ public class PDFieldTree implements Iterable<PDField>
     private static final class PreOrderIterator implements Iterator<PDField>
     {
         private final Deque<PDField> queue = new ArrayDeque<>();
+        private final Set<COSDictionary> visited = Collections.newSetFromMap(
+                new IdentityHashMap<>());
 
         private PreOrderIterator(PDAcroForm form)
         {
-            for (PDField field : form.getFields())
+            for (PDField field : rootFields(form))
             {
                 enqueueKids(field);
             }
@@ -126,13 +175,12 @@ public class PDFieldTree implements Iterable<PDField>
 
         private void enqueueKids(PDField node)
         {
-            queue.add(node);
-            if (node instanceof PDNonTerminalField)
+            if (firstVisit(node, visited))
             {
-                List<PDField> kids = ((PDNonTerminalField) node).getChildren();
-                for (PDField kid : kids)
+                queue.add(node);
+                if (node instanceof PDNonTerminalField nonTerminal)
                 {
-                    enqueueKids(kid);
+                    nonTerminal.getChildren().forEach(this::enqueueKids);
                 }
             }
         }

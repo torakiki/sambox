@@ -18,6 +18,7 @@ package org.sejda.sambox.pdmodel.interactive.form;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -83,6 +84,12 @@ public class PDNonTerminalFieldTest
 
         assertThat(thrown.getMessage(),
                 containsString("A field partial name shall not contain a period character"));
+    }
+
+    @Test
+    void valueAsStringWithoutValue()
+    {
+        assertEquals("", new PDNonTerminalField(null).getValueAsString());
     }
 
 }

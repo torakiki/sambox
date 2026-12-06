@@ -195,7 +195,7 @@ public class PDNonTerminalField extends PDField
     @Override
     public String getValueAsString()
     {
-        return getCOSObject().getDictionaryObject(COSName.V).toString();
+        return ofNullable(getValue()).map(COSBase::toString).orElse("");
     }
 
     /**
