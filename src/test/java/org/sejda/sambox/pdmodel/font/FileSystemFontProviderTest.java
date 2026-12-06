@@ -16,6 +16,7 @@
  */
 package org.sejda.sambox.pdmodel.font;
 
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,8 +47,9 @@ public class FileSystemFontProviderTest
 {
     private static final String CFF2_FONT = "SamboxTestCFF2-Regular";
     private static final String TTF_FONT = "SamboxTestTTF-Regular";
+    private static final String CACHED_FONT = "ReadFromTheCache";
 
-    private final CompletableFuture<Thread> saveThread = new CompletableFuture<>();
+    private CompletableFuture<Thread> saveThread = new CompletableFuture<>();
 
     @Test
     public void cff2FontIsIgnored() throws Exception
@@ -210,12 +212,94 @@ public class FileSystemFontProviderTest
         assertEquals(fonts.size(), Files.readAllLines(cache).size());
     }
 
+    @Test
+    public void unchangedFontIsReadFromTheCache(@TempDir Path dir) throws Exception
+    {
+        var font = testFont(dir);
+        var cache = cacheOf(font, dir);
+
+        assertEquals(List.of(CACHED_FONT), names(provider(List.of(font), cache)));
+    }
+
+    @Test
+    public void fontWithADifferentModificationTimeIsScannedAgain(@TempDir Path dir) throws Exception
+    {
+        var font = testFont(dir);
+        var cache = cacheOf(font, dir);
+        font.setLastModified(font.lastModified() + 5000);
+
+        assertEquals(List.of(TTF_FONT), names(provider(List.of(font), cache)));
+        awaitCacheSaved();
+    }
+
+    /**
+     * An unparseable file is replaced by a font that keeps its modification time.
+     */
+    @Test
+    public void fontWithADifferentSizeIsScannedAgain(@TempDir Path dir) throws Exception
+    {
+        var font = Files.writeString(dir.resolve("font.ttf"), "not a font").toFile();
+        var modified = font.lastModified();
+        var cache = cacheOf(font, dir);
+        Files.copy(testFont(dir).toPath(), font.toPath(), REPLACE_EXISTING);
+        font.setLastModified(modified);
+
+        assertEquals(List.of(TTF_FONT), names(provider(List.of(font), cache)));
+        awaitCacheSaved();
+    }
+
+    /**
+     * A cache written by a version that didn't record the modification time and the size.
+     */
+    @Test
+    public void cacheWithoutModificationTimeAndSizeIsRebuilt(@TempDir Path dir) throws Exception
+    {
+        var font = testFont(dir);
+        var cache = cacheOf(font, dir);
+        var lines = Files.readString(cache.toPath()).replaceAll("(?m)(\\|\\d+){2}$", "");
+        Files.writeString(cache.toPath(), lines);
+
+        assertEquals(List.of(TTF_FONT), names(provider(List.of(font), cache)));
+        awaitCacheSaved();
+    }
+
     private List<String> scan(String fontResource) throws IOException, URISyntaxException
     {
         File cache = File.createTempFile("sambox", ".cache");
         cache.deleteOnExit();
-        return provider(fontResource, cache).getFontInfo().stream().map(FontInfo::getPostScriptName)
+        return names(provider(fontResource, cache));
+    }
+
+    private List<String> names(FileSystemFontProvider provider)
+    {
+        return provider.getFontInfo().stream().map(FontInfo::getPostScriptName)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * @return a copy of the TrueType test font, free to be modified
+     */
+    private File testFont(Path dir) throws IOException
+    {
+        try (var font = getClass().getResourceAsStream("panose-high-bit.ttf"))
+        {
+            var copy = dir.resolve("test-font.ttf");
+            Files.copy(font, copy);
+            return copy.toFile();
+        }
+    }
+
+    /**
+     * Scans the font and renames it in the saved cache, to tell a font read from the cache from a
+     * scanned one.
+     */
+    private File cacheOf(File font, Path dir) throws Exception
+    {
+        var cache = dir.resolve(".sambox.cache");
+        provider(List.of(font), cache.toFile()).getFontInfo();
+        awaitCacheSaved();
+        Files.writeString(cache, Files.readString(cache).replaceAll("(?m)^[^|]*", CACHED_FONT));
+        return cache.toFile();
     }
 
     private FileSystemFontProvider provider(String fontResource, File cache)
@@ -254,6 +338,7 @@ public class FileSystemFontProviderTest
     {
         var thread = saveThread.get(10, SECONDS);
         thread.join();
+        saveThread = new CompletableFuture<>();
         return thread;
     }
 }

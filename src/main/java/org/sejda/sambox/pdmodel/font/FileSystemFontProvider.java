@@ -79,12 +79,16 @@ public class FileSystemFontProvider extends FontProvider
         private final int macStyle;
         private final PDPanoseClassification panose;
         private final File file;
+        private final long lastModified;
+        private final long size;
 
         private FSFontInfo(File file, FontFormat format, String postScriptName,
                 CIDSystemInfo cidSystemInfo, int usWeightClass, int sFamilyClass,
                 int ulCodePageRange1, int ulCodePageRange2, int macStyle, byte[] panose)
         {
             this.file = file;
+            this.lastModified = file.lastModified();
+            this.size = file.length();
             this.format = format;
             this.postScriptName = postScriptName;
             this.cidSystemInfo = cidSystemInfo;
@@ -96,6 +100,16 @@ public class FileSystemFontProvider extends FontProvider
             this.panose = panose != null
                     && panose.length >= PDPanoseClassification.LENGTH ? new PDPanoseClassification(
                     panose) : null;
+        }
+
+        /**
+         * @return true if the modification time or the size of the font file are not the ones of
+         * the cache line. Lines written by earlier versions have neither.
+         */
+        private boolean hasChanged(String[] cacheLine)
+        {
+            return cacheLine.length < 12 || lastModified != Long.parseLong(cacheLine[10])
+                    || size != Long.parseLong(cacheLine[11]);
         }
 
         @Override
@@ -450,6 +464,10 @@ public class FileSystemFontProvider extends FontProvider
                 }
                 writer.write(FONT_CACHE_SEPARATOR);
                 writer.write(fontInfo.file.getAbsolutePath());
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(Long.toString(fontInfo.lastModified));
+                writer.write(FONT_CACHE_SEPARATOR);
+                writer.write(Long.toString(fontInfo.size));
                 writer.newLine();
             }
         }
@@ -533,10 +551,15 @@ public class FileSystemFontProvider extends FontProvider
 
                     if (fontFile.exists())
                     {
-
                         FSFontInfo info = new FSFontInfo(fontFile, format, postScriptName,
                                 cidSystemInfo, usWeightClass, sFamilyClass, ulCodePageRange1,
                                 ulCodePageRange2, macStyle, panose);
+                        if (info.hasChanged(parts))
+                        {
+                            LOG.debug("Font file {} has changed", fontFile.getAbsolutePath());
+                            // it stays pending, so that the cache is re-built
+                            continue;
+                        }
                         results.add(info);
                     }
                     else
