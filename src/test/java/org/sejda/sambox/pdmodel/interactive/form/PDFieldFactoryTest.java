@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import org.junit.jupiter.api.Test;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSInteger;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.pdmodel.PDDocument;
 
@@ -58,6 +59,68 @@ class PDFieldFactoryTest
         var field = fieldWithKid(
                 COSDictionary.of(COSName.TYPE, COSName.ANNOT, COSName.SUBTYPE, COSName.WIDGET));
         assertInstanceOf(PDSignatureField.class, PDFieldFactory.createField(form, field, null));
+    }
+
+    @Test
+    void comboFlagOnParent()
+    {
+        var kid = kidOf(COSDictionary.of(COSName.FT, COSName.CH, COSName.FF,
+                COSInteger.get(PDChoice.FLAG_COMBO)));
+        assertInstanceOf(PDComboBox.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void radioFlagOnParent()
+    {
+        var kid = kidOf(COSDictionary.of(COSName.FT, COSName.BTN, COSName.FF,
+                COSInteger.get(PDButton.FLAG_RADIO)));
+        assertInstanceOf(PDRadioButton.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void pushButtonFlagOnParent()
+    {
+        var kid = kidOf(COSDictionary.of(COSName.FT, COSName.BTN, COSName.FF,
+                COSInteger.get(PDButton.FLAG_PUSHBUTTON)));
+        assertInstanceOf(PDPushButton.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void flagsOnGrandparent()
+    {
+        var kid = kidOf(kidOf(COSDictionary.of(COSName.FT, COSName.CH, COSName.FF,
+                COSInteger.get(PDChoice.FLAG_COMBO))));
+        assertInstanceOf(PDComboBox.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void ownFlagsWinOverParent()
+    {
+        var kid = kidOf(COSDictionary.of(COSName.FT, COSName.CH, COSName.FF,
+                COSInteger.get(PDChoice.FLAG_COMBO)));
+        kid.setInt(COSName.FF, 0);
+        assertInstanceOf(PDListBox.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void parentLoopWithoutFlags()
+    {
+        var parent = COSDictionary.of(COSName.FT, COSName.CH);
+        var kid = kidOf(parent);
+        parent.setItem(COSName.PARENT, kid);
+        assertInstanceOf(PDListBox.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    /**
+     * @return a new field named Kid, the only kid of the given parent
+     */
+    private static COSDictionary kidOf(COSDictionary parent)
+    {
+        var kid = new COSDictionary();
+        kid.setString(COSName.T, "Kid");
+        kid.setItem(COSName.PARENT, parent);
+        parent.setItem(COSName.KIDS, new COSArray(kid));
+        return kid;
     }
 
     private static COSDictionary fieldWithKid(COSDictionary kid)

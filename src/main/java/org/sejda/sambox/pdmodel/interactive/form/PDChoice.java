@@ -431,12 +431,12 @@ public abstract class PDChoice extends PDVariableText
     }
 
     /**
-     * @return a mutable list of values for the input  name, or an empty List, for the given key.
+     * @return a mutable list of values for the input name, own or inherited, or an empty List. An empty string is no value, as in Acrobat.
      */
     private List<String> getValueFor(COSName name)
     {
-        COSBase value = getCOSObject().getDictionaryObject(name);
-        if (value instanceof COSString cosString)
+        COSBase value = getInheritableAttribute(name);
+        if (value instanceof COSString cosString && !cosString.getString().isEmpty())
         {
             return new ArrayList<>(List.of(cosString.getString()));
         }

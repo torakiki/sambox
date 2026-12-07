@@ -26,6 +26,7 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSString;
 import org.sejda.sambox.pdmodel.PDDocument;
@@ -144,5 +145,36 @@ public class PDChoiceTest
         choiceField.getCOSObject().setItem(COSName.OPT, choiceFieldOptions);
 
         assertEquals(options, choiceField.getOptions());
+    }
+
+    @Test
+    public void valueInheritedFromParent()
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setString(COSName.V, "A");
+        parent.getCOSObject().setString(COSName.DV, "B");
+        PDChoice choiceField = new PDListBox(acroForm, new COSDictionary(), parent);
+
+        assertEquals(List.of("A"), choiceField.getValue());
+        assertEquals(List.of("B"), choiceField.getDefaultValue());
+    }
+
+    @Test
+    public void emptyStringIsNoValue()
+    {
+        PDChoice choiceField = new PDComboBox(acroForm);
+        choiceField.getCOSObject().setString(COSName.V, "");
+
+        assertEquals(List.of(), choiceField.getValue());
+    }
+
+    @Test
+    public void inheritedEmptyStringIsNoValue()
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setString(COSName.V, "");
+        PDChoice choiceField = new PDComboBox(acroForm, new COSDictionary(), parent);
+
+        assertEquals(List.of(), choiceField.getValue());
     }
 }

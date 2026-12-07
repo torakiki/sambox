@@ -17,9 +17,12 @@
 
 package org.sejda.sambox.pdmodel.interactive.form;
 
+import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +31,7 @@ import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNumber;
 import org.sejda.sambox.util.ObjectIdUtils;
 
 /**
@@ -119,7 +123,7 @@ public final class PDFieldFactory
     private static PDField createChoiceSubType(PDAcroForm form, COSDictionary field,
             PDNonTerminalField parent)
     {
-        int flags = field.getInt(COSName.FF, 0);
+        int flags = toFlags(findInheritable(field, COSName.FF));
         if ((flags & PDChoice.FLAG_COMBO) != 0)
         {
             return new PDComboBox(form, field, parent);
@@ -130,19 +134,19 @@ public final class PDFieldFactory
     private static PDField createButtonSubType(PDAcroForm form, COSDictionary field,
             PDNonTerminalField parent)
     {
-        int flags = field.getInt(COSName.FF, 0);
-        // SAMBOX specific: check kids for /Ff flags, if missing on field, to correctly detect malformed radio buttons
-        if (!field.containsKey(COSName.FF))
+        COSBase inheritedFlags = findInheritable(field, COSName.FF);
+        int flags = toFlags(inheritedFlags);
+        // SAMBOX specific: check kids for /Ff flags, if missing on field and its ancestors, to correctly detect malformed radio buttons
+        if (isNull(inheritedFlags))
         {
             if (field.containsKey(COSName.KIDS))
             {
                 COSArray kids = field.getDictionaryObject(COSName.KIDS, COSArray.class);
                 if (kids != null && !kids.isEmpty())
                 {
-                    COSBase kidCOSObject = kids.get(0).getCOSObject();
-                    if (kidCOSObject instanceof COSDictionary)
+                    COSDictionary kidDict = kids.getObject(0, COSDictionary.class);
+                    if (nonNull(kidDict))
                     {
-                        COSDictionary kidDict = (COSDictionary) kidCOSObject;
                         if (kidDict.containsKey(COSName.FF))
                         {
                             flags = kidDict.getInt(COSName.FF, 0);
@@ -160,6 +164,31 @@ public final class PDFieldFactory
             return new PDPushButton(form, field, parent);
         }
         return new PDCheckBox(form, field, parent);
+    }
+
+    private static int toFlags(COSBase value)
+    {
+        return value instanceof COSNumber number ? number.intValue() : 0;
+    }
+
+    /**
+     * @return the value of an inheritable attribute, taken from the field or from the closest
+     * ancestor that has it. Null if none has it
+     */
+    private static COSBase findInheritable(COSDictionary field, COSName key)
+    {
+        Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        COSDictionary current = field;
+        while (nonNull(current) && visited.add(current))
+        {
+            COSBase value = current.getDictionaryObject(key);
+            if (nonNull(value))
+            {
+                return value;
+            }
+            current = current.getDictionaryObject(COSName.PARENT, COSDictionary.class);
+        }
+        return null;
     }
 
     private static String findFieldType(COSDictionary dic)
