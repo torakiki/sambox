@@ -725,20 +725,17 @@ public final class PDAcroForm extends PDDictionaryWrapper
     {
         for (PDField current : fields)
         {
-            if (nonNull(current.getParent()))
+            var parent = current.getParent();
+            if (nonNull(parent))
             {
-                current.getParent().removeChild(current);
+                parent.removeChild(current);
             }
-            else
+            // a kid field can be listed among the root fields too
+            if (isNull(removeField(current)) && isNull(parent))
             {
-                // it's a root field
-                if (isNull(removeField(current)))
-                {
-                    LOG.warn("Unable to remove root field {}, not found",
-                            current.getFullyQualifiedName());
-                }
+                LOG.warn("Unable to remove root field {}, not found",
+                        current.getFullyQualifiedName());
             }
-
         }
     }
 }

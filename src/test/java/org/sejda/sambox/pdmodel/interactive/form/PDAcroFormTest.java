@@ -108,6 +108,21 @@ public class PDAcroFormTest
         }
     }
 
+    @Test
+    public void flattenRemovesKidFieldListedAmongTheRootFields() throws IOException
+    {
+        var parent = new PDNonTerminalField(form);
+        parent.setPartialName("parent");
+        var kid = new PDTextField(form);
+        kid.setPartialName("kid");
+        parent.addChild(kid);
+        form.addFields(List.of(parent, kid));
+
+        form.flatten();
+
+        assertTrue(form.getFields().isEmpty());
+    }
+
     /*
      * Same as above but remove the page reference from the widget annotation before doing the flatten() to ensure that
      * the widgets page reference is properly looked up (PDFBOX-3301)
