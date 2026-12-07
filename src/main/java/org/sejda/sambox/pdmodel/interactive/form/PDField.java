@@ -16,19 +16,21 @@
  */
 package org.sejda.sambox.pdmodel.interactive.form;
 
-import org.sejda.sambox.cos.COSArray;
-import org.sejda.sambox.cos.COSBase;
-import org.sejda.sambox.cos.COSDictionary;
-import org.sejda.sambox.cos.COSName;
-import org.sejda.sambox.pdmodel.common.PDDictionaryWrapper;
-import org.sejda.sambox.pdmodel.interactive.action.PDFormFieldAdditionalActions;
-import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
+import static java.util.Objects.nonNull;
+import static java.util.Optional.ofNullable;
+import static org.sejda.commons.util.RequireUtils.requireArg;
 
 import java.io.IOException;
 import java.util.List;
 
-import static java.util.Optional.ofNullable;
-import static org.sejda.commons.util.RequireUtils.requireArg;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSBase;
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNumber;
+import org.sejda.sambox.pdmodel.common.PDDictionaryWrapper;
+import org.sejda.sambox.pdmodel.interactive.action.PDFormFieldAdditionalActions;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
 
 /**
  * A field in an interactive form.
@@ -138,7 +140,7 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public void setReadonly(boolean readonly)
     {
-        getCOSObject().setFlag(COSName.FF, FLAG_READ_ONLY, readonly);
+        setFieldFlag(FLAG_READ_ONLY, readonly);
     }
 
     /**
@@ -146,7 +148,7 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public boolean isReadonly()
     {
-        return getCOSObject().getFlag(COSName.FF, FLAG_READ_ONLY);
+        return hasFieldFlag(FLAG_READ_ONLY);
     }
 
     /**
@@ -156,7 +158,7 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public void setRequired(boolean required)
     {
-        getCOSObject().setFlag(COSName.FF, FLAG_REQUIRED, required);
+        setFieldFlag(FLAG_REQUIRED, required);
     }
 
     /**
@@ -164,7 +166,7 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public boolean isRequired()
     {
-        return getCOSObject().getFlag(COSName.FF, FLAG_REQUIRED);
+        return hasFieldFlag(FLAG_REQUIRED);
     }
 
     /**
@@ -174,7 +176,7 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public void setNoExport(boolean noExport)
     {
-        getCOSObject().setFlag(COSName.FF, FLAG_NO_EXPORT, noExport);
+        setFieldFlag(FLAG_NO_EXPORT, noExport);
     }
 
     /**
@@ -182,15 +184,21 @@ public abstract class PDField extends PDDictionaryWrapper
      */
     public boolean isNoExport()
     {
-        return getCOSObject().getFlag(COSName.FF, FLAG_NO_EXPORT);
+        return hasFieldFlag(FLAG_NO_EXPORT);
     }
 
     /**
-     * This will get the flags for this field.
-     *
-     * @return flags The set of flags.
+     * @return the flags of this field: its own or, when it has none, those of the closest ancestor that has them.
      */
-    public abstract int getFieldFlags();
+    public int getFieldFlags()
+    {
+        COSNumber flags = getCOSObject().getDictionaryObject(COSName.FF, COSNumber.class);
+        if (nonNull(flags))
+        {
+            return flags.intValue();
+        }
+        return ofNullable(getParent()).map(PDField::getFieldFlags).orElse(0);
+    }
 
     /**
      * This will set the flags for this field.
@@ -200,6 +208,24 @@ public abstract class PDField extends PDDictionaryWrapper
     public void setFieldFlags(int flags)
     {
         getCOSObject().setInt(COSName.FF, flags);
+    }
+
+    /**
+     * @return true if the flag is set in the flags of this field, its own or the inherited ones
+     * @see #getFieldFlags()
+     */
+    protected boolean hasFieldFlag(int flag)
+    {
+        return (getFieldFlags() & flag) == flag;
+    }
+
+    /**
+     * Sets or clears a flag, keeping the other flags of this field, its own or the inherited ones
+     */
+    protected void setFieldFlag(int flag, boolean value)
+    {
+        int flags = getFieldFlags();
+        setFieldFlags(value ? flags | flag : flags & ~flag);
     }
 
     /**

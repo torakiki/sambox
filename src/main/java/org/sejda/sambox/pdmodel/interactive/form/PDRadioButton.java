@@ -16,14 +16,14 @@
  */
 package org.sejda.sambox.pdmodel.interactive.form;
 
-import org.sejda.sambox.cos.COSDictionary;
-import org.sejda.sambox.cos.COSName;
-import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
 
 /**
  * Radio button fields contain a set of related buttons that can each be on or off.
@@ -70,7 +70,7 @@ public final class PDRadioButton extends PDButton
      */
     public void setRadiosInUnison(boolean radiosInUnison)
     {
-        getCOSObject().setFlag(COSName.FF, FLAG_RADIOS_IN_UNISON, radiosInUnison);
+        setFieldFlag(FLAG_RADIOS_IN_UNISON, radiosInUnison);
     }
 
     /**
@@ -78,7 +78,7 @@ public final class PDRadioButton extends PDButton
      */
     public boolean isRadiosInUnison()
     {
-        return getCOSObject().getFlag(COSName.FF, FLAG_RADIOS_IN_UNISON);
+        return hasFieldFlag(FLAG_RADIOS_IN_UNISON);
     }
 
     /**

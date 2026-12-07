@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.util.List;
 
 import org.sejda.sambox.cos.COSDictionary;
-import org.sejda.sambox.cos.COSName;
 
 /**
  * A combo box consisting of a drop-down list. May be accompanied by an editable text box in which non-predefined values
@@ -62,7 +61,7 @@ public final class PDComboBox extends PDChoice
      */
     public boolean isEdit()
     {
-        return getCOSObject().getFlag(COSName.FF, FLAG_EDIT);
+        return hasFieldFlag(FLAG_EDIT);
     }
 
     /**
@@ -72,7 +71,7 @@ public final class PDComboBox extends PDChoice
      */
     public void setEdit(boolean edit)
     {
-        getCOSObject().setFlag(COSName.FF, FLAG_EDIT, edit);
+        setFieldFlag(FLAG_EDIT, edit);
     }
 
     @Override
