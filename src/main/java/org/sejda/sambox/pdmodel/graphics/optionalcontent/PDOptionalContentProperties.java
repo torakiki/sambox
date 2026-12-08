@@ -16,15 +16,17 @@
  */
 package org.sejda.sambox.pdmodel.graphics.optionalcontent;
 
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
+
+import java.util.Collection;
+
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSString;
 import org.sejda.sambox.pdmodel.common.PDDictionaryWrapper;
-
-import java.util.Collection;
-
-import static java.util.Objects.isNull;
 
 /**
  * This class represents the optional content properties dictionary.
@@ -40,11 +42,17 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
     public enum BaseState
     {
 
-        /** The "ON" value. */
+        /**
+         * The "ON" value.
+         */
         ON(COSName.ON),
-        /** The "OFF" value. */
+        /**
+         * The "OFF" value.
+         */
         OFF(COSName.OFF),
-        /** The "Unchanged" value. */
+        /**
+         * The "Unchanged" value.
+         */
         UNCHANGED(COSName.UNCHANGED);
 
         private final COSName name;
@@ -55,9 +63,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         }
 
         /**
-         * Returns the PDF name for the state.
-         * 
-         * @return the name of the state
+         * @return the PDF name for the state
          */
         public COSName getName()
         {
@@ -65,10 +71,8 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         }
 
         /**
-         * Returns the base state represented by the given {@link COSName}.
-         * 
          * @param state the state name
-         * @return the state enum value
+         * @return the base state represented by the given {@link COSName}.
          */
         public static BaseState valueOf(COSName state)
         {
@@ -86,19 +90,15 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
      */
     public PDOptionalContentProperties()
     {
-        super();
         getCOSObject().setItem(COSName.OCGS, new COSArray());
-        COSDictionary d = new COSDictionary();
-
         // Name optional but required for PDF/A-3
-        d.setString(COSName.NAME, "Top");
-
-        getCOSObject().setItem(COSName.D, d);
+        getCOSObject().setItem(COSName.D,
+                COSDictionary.of(COSName.NAME, COSString.parseLiteral("Top")));
     }
 
     /**
      * Creates a new instance based on a given {@link COSDictionary}.
-     * 
+     *
      * @param props the dictionary
      */
     public PDOptionalContentProperties(COSDictionary props)
@@ -108,7 +108,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     private COSArray getOCGs()
     {
-        COSArray ocgs = getCOSObject().getDictionaryObject(COSName.OCGS, COSArray.class);
+        var ocgs = getCOSObject().getDictionaryObject(COSName.OCGS, COSArray.class);
         if (ocgs == null)
         {
             ocgs = new COSArray();
@@ -119,14 +119,11 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     private COSDictionary getD()
     {
-        COSDictionary d = getCOSObject().getDictionaryObject(COSName.D, COSDictionary.class);
+        var d = getCOSObject().getDictionaryObject(COSName.D, COSDictionary.class);
         if (isNull(d))
         {
-            d = new COSDictionary();
             // Name optional but required for PDF/A-3
-            d.setString(COSName.NAME, "Top");
-
-            // D is required
+            d = COSDictionary.of(COSName.NAME, COSString.parseLiteral("Top"));
             getCOSObject().setItem(COSName.D, d);
         }
         return d;
@@ -134,7 +131,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     /**
      * Returns the optional content group of the given name.
-     * 
+     *
      * @param name the group name
      * @return the optional content group or null, if there is no such group
      */
@@ -144,10 +141,13 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         for (COSBase o : ocgs)
         {
             COSDictionary ocg = toDictionary(o);
-            String groupName = ocg.getString(COSName.NAME);
-            if (groupName.equals(name))
+            if (nonNull(ocg))
             {
-                return new PDOptionalContentGroup(ocg);
+                String groupName = ocg.getString(COSName.NAME);
+                if (groupName.equals(name))
+                {
+                    return new PDOptionalContentGroup(ocg);
+                }
             }
         }
         return null;
@@ -155,7 +155,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     /**
      * Adds an optional content group (OCG).
-     * 
+     *
      * @param ocg the optional content group
      */
     public void addGroup(PDOptionalContentGroup ocg)
@@ -164,7 +164,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         ocgs.add(ocg.getCOSObject());
 
         // By default, add new group to the "Order" entry so it appears in the user interface
-        COSArray order = (COSArray) getD().getDictionaryObject(COSName.ORDER);
+        COSArray order = getD().getDictionaryObject(COSName.ORDER, COSArray.class);
         if (order == null)
         {
             order = new COSArray();
@@ -174,9 +174,7 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
     }
 
     /**
-     * Returns the collection of all optional content groups.
-     * 
-     * @return the optional content groups
+     * @return the collection of all optional content groups.
      */
     public Collection<PDOptionalContentGroup> getOptionalContentGroups()
     {
@@ -184,37 +182,37 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         COSArray ocgs = getOCGs();
         for (COSBase base : ocgs)
         {
-            coll.add(new PDOptionalContentGroup(toDictionary(base)));
+            COSDictionary dictionary = toDictionary(base);
+            if (nonNull(dictionary))
+            {
+                coll.add(new PDOptionalContentGroup(dictionary));
+            }
         }
         return coll;
     }
 
     /**
-     * Returns the base state for optional content groups.
-     * 
-     * @return the base state
+     * @return the base state for optional content groups.
      */
     public BaseState getBaseState()
     {
-        COSDictionary d = getD();
-        COSName name = (COSName) d.getItem(COSName.BASE_STATE);
+        COSName name = getD().getDictionaryObject(COSName.BASE_STATE, COSName.class);
         return BaseState.valueOf(name);
     }
 
     /**
      * Sets the base state for optional content groups.
-     * 
+     *
      * @param state the base state
      */
     public void setBaseState(BaseState state)
     {
-        COSDictionary d = getD();
-        d.setItem(COSName.BASE_STATE, state.getName());
+        getD().setItem(COSName.BASE_STATE, state.getName());
     }
 
     /**
      * Lists all optional content group names.
-     * 
+     *
      * @return an array of all names
      */
     public String[] getGroupNames()
@@ -230,14 +228,21 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         {
             COSBase obj = ocgs.get(i);
             COSDictionary ocg = toDictionary(obj);
-            groups[i] = ocg.getString(COSName.NAME);
+            if (ocg == null)
+            {
+                groups[i] = "";
+            }
+            else
+            {
+                groups[i] = ocg.getString(COSName.NAME);
+            }
         }
         return groups;
     }
 
     /**
      * Indicates whether a particular optional content group is found in the PDF file.
-     * 
+     *
      * @param groupName the group name
      * @return true if the group exists, false otherwise
      */
@@ -256,29 +261,31 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     /**
      * Indicates whether an optional content group is enabled.
-     * 
+     *
      * @param groupName the group name
      * @return true if the group is enabled
      */
     public boolean isGroupEnabled(String groupName)
     {
-        boolean result = false;
         COSArray ocgs = getOCGs();
         for (COSBase o : ocgs)
         {
             COSDictionary ocg = toDictionary(o);
-            String name = ocg.getString(COSName.NAME);
-            if (groupName.equals(name) && isGroupEnabled(new PDOptionalContentGroup(ocg)))
+            if (nonNull(ocg))
             {
-                result = true;
+                String name = ocg.getString(COSName.NAME);
+                if (groupName.equals(name) && isGroupEnabled(new PDOptionalContentGroup(ocg)))
+                {
+                    return true;
+                }
             }
         }
-        return result;
+        return false;
     }
 
     /**
      * Indicates whether an optional content group is enabled.
-     * 
+     *
      * @param group the group object
      * @return true if the group is enabled
      */
@@ -298,9 +305,9 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
         COSDictionary d = getD();
         COSBase base = d.getDictionaryObject(COSName.ON);
-        if (base instanceof COSArray)
+        if (base instanceof COSArray baseArray)
         {
-            for (COSBase o : (COSArray) base)
+            for (COSBase o : baseArray)
             {
                 COSDictionary dictionary = toDictionary(o);
                 if (dictionary == group.getCOSObject())
@@ -311,9 +318,9 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         }
 
         base = d.getDictionaryObject(COSName.OFF);
-        if (base instanceof COSArray)
+        if (base instanceof COSArray baseArray)
         {
-            for (COSBase o : (COSArray) base)
+            for (COSBase o : baseArray)
             {
                 COSDictionary dictionary = toDictionary(o);
                 if (dictionary == group.getCOSObject())
@@ -328,14 +335,18 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     private COSDictionary toDictionary(COSBase o)
     {
-        return (COSDictionary) o.getCOSObject();
+        if (o.getCOSObject() instanceof COSDictionary dictionary)
+        {
+            return dictionary;
+        }
+        return null;
     }
 
     /**
      * Enables or disables an optional content group.
-     * 
+     *
      * @param groupName the group name
-     * @param enable true to enable, false to disable
+     * @param enable    true to enable, false to disable
      * @return true if the group already had an on or off setting, false otherwise
      */
     public boolean setGroupEnabled(String groupName, boolean enable)
@@ -345,10 +356,14 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
         for (COSBase o : ocgs)
         {
             COSDictionary ocg = toDictionary(o);
-            String name = ocg.getString(COSName.NAME);
-            if (groupName.equals(name) && setGroupEnabled(new PDOptionalContentGroup(ocg), enable))
+            if (nonNull(ocg))
             {
-                result = true;
+                String name = ocg.getString(COSName.NAME);
+                if (groupName.equals(name) && setGroupEnabled(new PDOptionalContentGroup(ocg),
+                        enable))
+                {
+                    result = true;
+                }
             }
         }
         return result;
@@ -356,8 +371,8 @@ public class PDOptionalContentProperties extends PDDictionaryWrapper
 
     /**
      * Enables or disables an optional content group.
-     * 
-     * @param group the group object
+     *
+     * @param group  the group object
      * @param enable true to enable, false to disable
      * @return true if the group already had an on or off setting, false otherwise
      */
