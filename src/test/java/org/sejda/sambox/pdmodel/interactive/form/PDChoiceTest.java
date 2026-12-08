@@ -20,6 +20,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -166,6 +167,35 @@ public class PDChoiceTest
         choiceField.getCOSObject().setString(COSName.V, "");
 
         assertEquals(List.of(), choiceField.getValue());
+    }
+
+    @Test
+    public void clearingDoesNotRestoreTheParentValue() throws IOException
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setString(COSName.V, "A");
+        PDChoice choiceField = new PDListBox(acroForm, new COSDictionary(), parent);
+        choiceField.getCOSObject().setString(COSName.V, "B");
+
+        choiceField.setValue(List.of());
+
+        assertEquals(List.of(), choiceField.getValue());
+    }
+
+    @Test
+    public void clearingAKidAddedToAParentWithAValue() throws IOException
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.setPartialName("parent");
+        parent.getCOSObject().setString(COSName.V, "A");
+        PDChoice choiceField = new PDListBox(acroForm);
+        choiceField.setPartialName("kid");
+        parent.addChild(choiceField);
+        acroForm.setFields(List.of(parent));
+
+        choiceField.setValue(List.of());
+
+        assertEquals(List.of(), ((PDChoice) acroForm.getField("parent.kid")).getValue());
     }
 
     @Test

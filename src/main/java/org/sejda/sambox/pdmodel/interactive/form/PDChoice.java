@@ -386,7 +386,8 @@ public abstract class PDChoice extends PDVariableText
     }
 
     /**
-     * Sets the entry "V" to the given values. Requires {@link #isMultiSelect()} to be true.
+     * Sets the entry "V" to the given values. Requires {@link #isMultiSelect()} to be true. An
+     * empty or null list clears the selection, also when an ancestor has a value.
      *
      * @param values the list of values
      */
@@ -402,7 +403,8 @@ public abstract class PDChoice extends PDVariableText
         }
         else
         {
-            getCOSObject().removeItem(COSName.V);
+            // an empty string is no value and, unlike a missing one, hides the value of an ancestor
+            getCOSObject().setString(COSName.V, "");
             getCOSObject().removeItem(COSName.I);
         }
         applyChange();
