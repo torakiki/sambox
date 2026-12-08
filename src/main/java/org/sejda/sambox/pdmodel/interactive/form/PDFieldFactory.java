@@ -186,7 +186,7 @@ public final class PDFieldFactory
      * @return the value of an inheritable attribute, taken from the field or from the closest
      * ancestor that has it. Null if none has it
      */
-    private static COSBase findInheritable(COSDictionary field, COSName key)
+    static COSBase findInheritable(COSDictionary field, COSName key)
     {
         Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         COSDictionary current = field;

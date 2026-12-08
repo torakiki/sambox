@@ -80,22 +80,16 @@ public abstract class PDField extends PDDictionaryWrapper
     }
 
     /**
-     * Returns the given attribute, inheriting from parent nodes if necessary.
+     * Returns the given attribute, inheriting from the ancestors found through the Parent entries,
+     * and from the form if none has it.
      *
      * @param key the key to look up
      * @return COS value for the given key
      */
     protected COSBase getInheritableAttribute(COSName key)
     {
-        if (getCOSObject().containsKey(key))
-        {
-            return getCOSObject().getDictionaryObject(key);
-        }
-        if (parent != null)
-        {
-            return parent.getInheritableAttribute(key);
-        }
-        return acroForm.getCOSObject().getDictionaryObject(key);
+        return ofNullable(PDFieldFactory.findInheritable(getCOSObject(), key)).orElseGet(
+                () -> acroForm.getCOSObject().getDictionaryObject(key));
     }
 
     /**

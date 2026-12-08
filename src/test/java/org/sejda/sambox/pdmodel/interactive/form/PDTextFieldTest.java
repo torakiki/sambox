@@ -17,15 +17,17 @@
 package org.sejda.sambox.pdmodel.interactive.form;
 
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-import static org.hamcrest.MatcherAssert.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.junit.Before;
 import org.junit.Test;
+import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSFloat;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.pdmodel.PDDocument;
@@ -56,6 +58,33 @@ public class PDTextFieldTest
         assertEquals(textField.getFieldType(),
                 textField.getCOSObject().getNameAsString(COSName.FT));
         assertEquals(textField.getFieldType(), "Tx");
+    }
+
+    @Test
+    public void kidAddedToAParentInheritsFromIt()
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setString(COSName.DA, "/Helv 12 Tf 0 g");
+        parent.getCOSObject().setString(COSName.V, "inherited");
+        PDTextField textField = new PDTextField(acroForm);
+        parent.addChild(textField);
+
+        assertEquals("/Helv 12 Tf 0 g", textField.getDefaultAppearance());
+        assertEquals("inherited", textField.getValue());
+    }
+
+    @Test
+    public void calculationOrderFieldInheritsFromItsParent()
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setString(COSName.V, "inherited");
+        PDTextField textField = new PDTextField(acroForm);
+        parent.addChild(textField);
+        acroForm.setFields(List.of(parent));
+        acroForm.setCalculationOrder(new COSArray(textField.getCOSObject()));
+
+        assertEquals("inherited",
+                ((PDTextField) acroForm.getCalculationOrder().getFirst()).getValue());
     }
 
     @Test
