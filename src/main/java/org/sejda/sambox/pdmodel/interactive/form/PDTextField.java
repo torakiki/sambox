@@ -20,6 +20,7 @@ import java.io.IOException;
 
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNumber;
 
 /**
  * A text field is a box or space for text fill-in data typically entered from a keyboard.
@@ -187,13 +188,15 @@ public final class PDTextField extends PDVariableText
     }
     
     /**
-     * Returns the maximum number of characters of the text field.
-     * 
+     * Returns the maximum number of characters of the text field, its own or the one of its closest
+     * ancestor that has it.
+     *
      * @return the maximum number of characters, returns -1 if the value isn't present
      */
     public int getMaxLen()
     {
-        return getCOSObject().getInt(COSName.MAX_LEN);
+        return PDFieldFactory.findInheritable(getCOSObject(),
+                COSName.MAX_LEN) instanceof COSNumber maxLen ? maxLen.intValue() : -1;
     }
 
     /**

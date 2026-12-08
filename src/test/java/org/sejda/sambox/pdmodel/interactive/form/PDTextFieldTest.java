@@ -61,6 +61,37 @@ public class PDTextFieldTest
     }
 
     @Test
+    public void maxLenInheritedFromAnAncestor()
+    {
+        PDNonTerminalField grandparent = new PDNonTerminalField(acroForm);
+        grandparent.getCOSObject().setInt(COSName.MAX_LEN, 3);
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        grandparent.addChild(parent);
+        PDTextField textField = new PDTextField(acroForm);
+        parent.addChild(textField);
+
+        assertEquals(3, textField.getMaxLen());
+    }
+
+    @Test
+    public void ownMaxLenWinsOverTheParent()
+    {
+        PDNonTerminalField parent = new PDNonTerminalField(acroForm);
+        parent.getCOSObject().setInt(COSName.MAX_LEN, 3);
+        PDTextField textField = new PDTextField(acroForm);
+        parent.addChild(textField);
+        textField.setMaxLen(5);
+
+        assertEquals(5, textField.getMaxLen());
+    }
+
+    @Test
+    public void maxLenMissing()
+    {
+        assertEquals(-1, new PDTextField(acroForm).getMaxLen());
+    }
+
+    @Test
     public void kidAddedToAParentInheritsFromIt()
     {
         PDNonTerminalField parent = new PDNonTerminalField(acroForm);
