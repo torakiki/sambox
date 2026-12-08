@@ -348,22 +348,25 @@ public final class PDAcroForm extends PDDictionaryWrapper
     }
 
     /**
-     * removes the given field from the root fields of the form
+     * removes the given field from the root fields of the form, every time it is listed
      *
      * @return the removed element or null
      */
     public COSBase removeField(PDField remove)
     {
         COSArray fields = getCOSObject().getDictionaryObject(COSName.FIELDS, COSArray.class);
+        COSBase removed = null;
         if (nonNull(fields))
         {
+            // a field can be listed more than once
             int removeIdx = fields.indexOfObject(remove.getCOSObject());
-            if (removeIdx >= 0)
+            while (removeIdx >= 0)
             {
-                return fields.remove(removeIdx);
+                removed = fields.remove(removeIdx);
+                removeIdx = fields.indexOfObject(remove.getCOSObject());
             }
         }
-        return null;
+        return removed;
     }
 
     /**

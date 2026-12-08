@@ -123,6 +123,18 @@ public class PDAcroFormTest
         assertTrue(form.getFields().isEmpty());
     }
 
+    @Test
+    public void flattenRemovesRootFieldListedTwice() throws IOException
+    {
+        var root = new PDTextField(form);
+        root.setPartialName("root");
+        form.setFields(List.of(root, root));
+
+        form.flatten();
+
+        assertTrue(form.getFields().isEmpty());
+    }
+
     /*
      * Same as above but remove the page reference from the widget annotation before doing the flatten() to ensure that
      * the widgets page reference is properly looked up (PDFBOX-3301)
