@@ -19,12 +19,12 @@ package org.sejda.sambox.pdmodel.interactive.form;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
+import static java.util.Optional.ofNullable;
 
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 
 import org.sejda.sambox.cos.COSArray;
@@ -49,8 +49,10 @@ public final class PDFieldFactory
     private static final String FIELD_TYPE_SIGNATURE = "Sig";
 
     /**
-     * Creates and sets it as a child of the given parent {@link PDNonTerminalField}
-     * 
+     * Creates and sets it as a child of the given parent {@link PDNonTerminalField}. The field
+     * points to the parent before its type is resolved, so it inherits from the given parent and
+     * not from the one in its Parent entry, if any.
+     *
      * @param form
      * @param field
      * @param parent
@@ -59,8 +61,9 @@ public final class PDFieldFactory
     public static PDField createFieldAddingChildToParent(PDAcroForm form, COSDictionary field,
             PDNonTerminalField parent)
     {
+        ofNullable(parent).ifPresent(p -> field.setItem(COSName.PARENT, p));
         PDField retField = createField(form, field, parent);
-        Optional.ofNullable(retField.getParent()).ifPresent(p -> p.addChild(retField));
+        ofNullable(parent).ifPresent(p -> p.addChild(retField));
         return retField;
     }
 
@@ -123,8 +126,7 @@ public final class PDFieldFactory
     private static PDField createChoiceSubType(PDAcroForm form, COSDictionary field,
             PDNonTerminalField parent)
     {
-        int flags = toFlags(findInheritable(field, COSName.FF));
-        if ((flags & PDChoice.FLAG_COMBO) != 0)
+        if ((fieldFlags(field) & PDChoice.FLAG_COMBO) != 0)
         {
             return new PDComboBox(form, field, parent);
         }
@@ -164,6 +166,15 @@ public final class PDFieldFactory
             return new PDPushButton(form, field, parent);
         }
         return new PDCheckBox(form, field, parent);
+    }
+
+    /**
+     * @return the flags of the field, its own or those of the closest ancestor that has them,
+     * following the Parent entries
+     */
+    static int fieldFlags(COSDictionary field)
+    {
+        return toFlags(findInheritable(field, COSName.FF));
     }
 
     private static int toFlags(COSBase value)

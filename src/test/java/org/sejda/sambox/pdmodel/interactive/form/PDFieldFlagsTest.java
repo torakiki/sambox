@@ -21,9 +21,13 @@ package org.sejda.sambox.pdmodel.interactive.form;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
+import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.pdmodel.PDDocument;
@@ -39,7 +43,8 @@ class PDFieldFlagsTest
         flags.setReadonly(true);
         flags.setRequired(true);
         flags.setNoExport(true);
-        var field = new PDTextField(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDTextField(form, kidOf(parent), parent);
         assertTrue(field.isReadonly());
         assertTrue(field.isRequired());
         assertTrue(field.isNoExport());
@@ -51,7 +56,8 @@ class PDFieldFlagsTest
         var flags = new PDTextField(form);
         flags.setMultiline(true);
         flags.setPassword(true);
-        var field = new PDTextField(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDTextField(form, kidOf(parent), parent);
         assertTrue(field.isMultiline());
         assertTrue(field.isPassword());
         assertFalse(field.isComb());
@@ -63,7 +69,8 @@ class PDFieldFlagsTest
         var flags = new PDComboBox(form);
         flags.setEdit(true);
         flags.setMultiSelect(true);
-        var field = new PDComboBox(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDComboBox(form, kidOf(parent), parent);
         assertTrue(field.isCombo());
         assertTrue(field.isEdit());
         assertTrue(field.isMultiSelect());
@@ -75,7 +82,8 @@ class PDFieldFlagsTest
     {
         var flags = new PDRadioButton(form);
         flags.setRadiosInUnison(true);
-        var field = new PDRadioButton(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDRadioButton(form, kidOf(parent), parent);
         assertTrue(field.isRadioButton());
         assertTrue(field.isRadiosInUnison());
         assertFalse(field.isPushButton());
@@ -86,7 +94,8 @@ class PDFieldFlagsTest
     {
         var flags = new PDTextField(form);
         flags.setReadonly(true);
-        var field = new PDTextField(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDTextField(form, kidOf(parent), parent);
         field.setFieldFlags(0);
         assertFalse(field.isReadonly());
     }
@@ -96,8 +105,9 @@ class PDFieldFlagsTest
     {
         var flags = new PDTextField(form);
         flags.setPassword(true);
-        var parent = new PDNonTerminalField(form, new COSDictionary(), parentWithFlagsOf(flags));
-        var field = new PDTextField(form, new COSDictionary(), parent);
+        var grandparent = parentWithFlagsOf(flags);
+        var parent = new PDNonTerminalField(form, kidOf(grandparent), grandparent);
+        var field = new PDTextField(form, kidOf(parent), parent);
         assertTrue(field.isPassword());
     }
 
@@ -106,7 +116,8 @@ class PDFieldFlagsTest
     {
         var flags = new PDTextField(form);
         flags.setReadonly(true);
-        var field = new PDNonTerminalField(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDNonTerminalField(form, kidOf(parent), parent);
         assertTrue(field.isReadonly());
         assertEquals(flags.getFieldFlags(), field.getFieldFlags());
     }
@@ -117,7 +128,7 @@ class PDFieldFlagsTest
         var flags = new PDTextField(form);
         flags.setReadonly(true);
         var parent = parentWithFlagsOf(flags);
-        var field = new PDTextField(form, new COSDictionary(), parent);
+        var field = new PDTextField(form, kidOf(parent), parent);
         field.setMultiline(true);
         assertTrue(field.isMultiline());
         assertTrue(field.isReadonly());
@@ -130,7 +141,8 @@ class PDFieldFlagsTest
         var flags = new PDTextField(form);
         flags.setReadonly(true);
         flags.setRequired(true);
-        var field = new PDTextField(form, new COSDictionary(), parentWithFlagsOf(flags));
+        var parent = parentWithFlagsOf(flags);
+        var field = new PDTextField(form, kidOf(parent), parent);
         field.setReadonly(false);
         assertFalse(field.isReadonly());
         assertTrue(field.isRequired());
@@ -141,10 +153,39 @@ class PDFieldFlagsTest
     {
         var parent = new PDNonTerminalField(form);
         parent.getCOSObject().setString(COSName.FF, "1");
-        var field = new PDTextField(form, new COSDictionary(), parent);
+        var field = new PDTextField(form, kidOf(parent), parent);
         field.getCOSObject().setName(COSName.FF, "Wrong");
         assertEquals(0, field.getFieldFlags());
         assertFalse(field.isReadonly());
+    }
+
+    @Test
+    void calculationOrderFieldFlagsAgreeWithItsType()
+    {
+        var parent = new PDNonTerminalField(form);
+        parent.setPartialName("parent");
+        parent.getCOSObject().setName(COSName.FT, "Ch");
+        parent.setFieldFlags(PDChoice.FLAG_COMBO);
+        var kid = kidOf(parent);
+        kid.setString(COSName.T, "kid");
+        parent.getCOSObject().setItem(COSName.KIDS, new COSArray(kid));
+        form.setFields(List.of(parent));
+        form.setCalculationOrder(new COSArray(kid));
+
+        var field = assertInstanceOf(PDComboBox.class, form.getCalculationOrder().getFirst());
+        assertTrue(field.isCombo());
+        field.setReadonly(true);
+        assertInstanceOf(PDComboBox.class, form.getField("parent.kid"));
+    }
+
+    @Test
+    void kidAddedToAParentSeesItsFlags()
+    {
+        var parent = new PDNonTerminalField(form);
+        parent.setReadonly(true);
+        var field = new PDTextField(form);
+        parent.addChild(field);
+        assertTrue(field.isReadonly());
     }
 
     private PDNonTerminalField parentWithFlagsOf(PDField flags)
@@ -152,5 +193,12 @@ class PDFieldFlagsTest
         var parent = new PDNonTerminalField(form);
         parent.setFieldFlags(flags.getFieldFlags());
         return parent;
+    }
+
+    private static COSDictionary kidOf(PDNonTerminalField parent)
+    {
+        var kid = new COSDictionary();
+        kid.setItem(COSName.PARENT, parent);
+        return kid;
     }
 }

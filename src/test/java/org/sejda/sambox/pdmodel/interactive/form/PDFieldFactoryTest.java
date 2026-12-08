@@ -20,6 +20,7 @@
 package org.sejda.sambox.pdmodel.interactive.form;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
 import org.sejda.sambox.cos.COSArray;
@@ -109,6 +110,30 @@ class PDFieldFactoryTest
         var kid = kidOf(parent);
         parent.setItem(COSName.PARENT, kid);
         assertInstanceOf(PDListBox.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void childAddedToAParentInheritsFromIt()
+    {
+        var parent = new PDNonTerminalField(form);
+        parent.getCOSObject().setName(COSName.FT, "Ch");
+        parent.setFieldFlags(PDChoice.FLAG_COMBO);
+        var child = COSDictionary.of(COSName.FT, COSName.CH);
+        assertInstanceOf(PDComboBox.class,
+                PDFieldFactory.createFieldAddingChildToParent(form, child, parent));
+    }
+
+    @Test
+    void copyAddedToAnotherParentInheritsFromIt()
+    {
+        var original = kidOf(COSDictionary.of(COSName.FT, COSName.CH));
+        var parent = new PDNonTerminalField(form);
+        parent.getCOSObject().setName(COSName.FT, "Ch");
+        parent.setFieldFlags(PDChoice.FLAG_COMBO);
+        var copy = PDFieldFactory.createFieldAddingChildToParent(form, original.duplicate(),
+                parent);
+        assertInstanceOf(PDComboBox.class, copy);
+        assertSame(parent.getCOSObject(), copy.getCOSObject().getDictionaryObject(COSName.PARENT));
     }
 
     /**

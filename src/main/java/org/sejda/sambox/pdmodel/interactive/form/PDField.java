@@ -16,7 +16,6 @@
  */
 package org.sejda.sambox.pdmodel.interactive.form;
 
-import static java.util.Objects.nonNull;
 import static java.util.Optional.ofNullable;
 import static org.sejda.commons.util.RequireUtils.requireArg;
 
@@ -27,7 +26,6 @@ import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
-import org.sejda.sambox.cos.COSNumber;
 import org.sejda.sambox.pdmodel.common.PDDictionaryWrapper;
 import org.sejda.sambox.pdmodel.interactive.action.PDFormFieldAdditionalActions;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
@@ -188,16 +186,13 @@ public abstract class PDField extends PDDictionaryWrapper
     }
 
     /**
-     * @return the flags of this field: its own or, when it has none, those of the closest ancestor that has them.
+     * @return the flags of this field: its own or, when it has none, those of the closest ancestor
+     * that has them. Ancestors are found through the Parent entries, as when the field type is
+     * chosen, so the flags agree with the class of the field however it was obtained.
      */
     public int getFieldFlags()
     {
-        COSNumber flags = getCOSObject().getDictionaryObject(COSName.FF, COSNumber.class);
-        if (nonNull(flags))
-        {
-            return flags.intValue();
-        }
-        return ofNullable(getParent()).map(PDField::getFieldFlags).orElse(0);
+        return PDFieldFactory.fieldFlags(getCOSObject());
     }
 
     /**
