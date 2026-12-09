@@ -115,8 +115,8 @@ public class PDEmbeddedFile extends PDStream
 
     public void setModDate(Instant modified)
     {
-        getCOSObject().computeIfAbsent(COSName.MOD_DATE, _ -> new COSDictionary(),
-                COSDictionary.class).setDate(COSName.CREATION_DATE, modified);
+        getCOSObject().computeIfAbsent(COSName.PARAMS, _ -> new COSDictionary(),
+                COSDictionary.class).setDate(COSName.MOD_DATE, modified);
     }
 
     public String getCheckSum()
