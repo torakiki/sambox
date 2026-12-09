@@ -18,9 +18,12 @@ package org.sejda.sambox.pdmodel.fixup.processor;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.sejda.sambox.cos.COSDictionary;
@@ -182,8 +185,14 @@ public class AcroFormOrphanWidgetsProcessor extends AbstractProcessor
      */
     private PDField resolveNonRootField(PDAcroForm acroForm, COSDictionary parent, Map<String, PDField> nonTerminalFieldsMap)
     {
+        Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         while (parent.containsKey(COSName.PARENT))
         {
+            if (!visited.add(parent))
+            {
+                LOG.warn("Ignoring a widget whose Parent entries form a loop");
+                return null;
+            }
             parent = parent.getDictionaryObject(COSName.PARENT, COSDictionary.class);
             if (parent == null)
             {
