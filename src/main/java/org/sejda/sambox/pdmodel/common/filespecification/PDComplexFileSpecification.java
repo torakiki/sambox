@@ -100,7 +100,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * This will get the name representing a Dos file.
      *
      * @return The file name.
+     * @deprecated The DOS entry is deprecated in PDF 2.0, use {@link #getFilename()}.
      */
+    @Deprecated
     public String getFileDos()
     {
         return getCOSObject().getString(COSName.DOS);
@@ -122,7 +124,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * This will get the name representing a Mac file.
      *
      * @return The file name.
+     * @deprecated The Mac entry is deprecated in PDF 2.0, use {@link #getFilename()}.
      */
+    @Deprecated
     public String getFileMac()
     {
         return getCOSObject().getString(COSName.MAC);
@@ -144,7 +148,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * This will get the name representing a Unix file.
      *
      * @return The file name.
+     * @deprecated The Unix entry is deprecated in PDF 2.0, use {@link #getFilename()}.
      */
+    @Deprecated
     public String getFileUnix()
     {
         return getCOSObject().getString(COSName.UNIX);
@@ -209,7 +215,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * Get the embedded dos file.
      *
      * @return The embedded dos file for this file spec.
+     * @deprecated The DOS entry is deprecated in PDF 2.0, use {@link #getBestEmbeddedFile()}.
      */
+    @Deprecated
     public PDEmbeddedFile getEmbeddedFileDos()
     {
         return embeddedFileFor(COSName.DOS);
@@ -231,7 +239,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * Get the embedded Mac file.
      *
      * @return The embedded Mac file for this file spec.
+     * @deprecated The Mac entry is deprecated in PDF 2.0, use {@link #getBestEmbeddedFile()}.
      */
+    @Deprecated
     public PDEmbeddedFile getEmbeddedFileMac()
     {
         return embeddedFileFor(COSName.MAC);
@@ -253,7 +263,9 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
      * Get the embedded Unix file.
      *
      * @return The embedded file for this file spec.
+     * @deprecated The Unix entry is deprecated in PDF 2.0, use {@link #getBestEmbeddedFile()}.
      */
+    @Deprecated
     public PDEmbeddedFile getEmbeddedFileUnix()
     {
         return embeddedFileFor(COSName.UNIX);
