@@ -18,6 +18,8 @@ package org.sejda.sambox.pdmodel.common.filespecification;
 
 import static java.util.Optional.ofNullable;
 
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.sejda.sambox.cos.COSBase;
@@ -32,6 +34,9 @@ import org.sejda.sambox.cos.COSStream;
  */
 public class PDComplexFileSpecification implements PDFileSpecification
 {
+    private static final List<COSName> FILE_NAME_KEYS = List.of(COSName.UF, COSName.F, COSName.DOS,
+            COSName.MAC, COSName.UNIX);
+
     private final COSDictionary fileSpecificationDictionary;
     private COSDictionary embeddedFileDictionary;
 
@@ -71,36 +76,14 @@ public class PDComplexFileSpecification implements PDFileSpecification
     }
 
     /**
-     * <p>
-     * Preferred method for getting the filename. It will determinate the recommended file name.
-     * </p>
-     * <p>
-     * First of all we try to get the unicode filename if it exist. If it doesn't exist we take a
-     * look at the DOS, MAC UNIX filenames. If no one exist the required F entry will be returned.
-     * </p>
+     * Preferred method for getting the filename: the UF entry, then F, then the deprecated DOS, Mac and Unix entries.
      *
-     * @return The preferred file name.
+     * @return The preferred file name or null if none of the entries is a string.
      */
     public String getFilename()
     {
-        String filename = getFileUnicode();
-        if (filename == null)
-        {
-            filename = getFileDos();
-        }
-        if (filename == null)
-        {
-            filename = getFileMac();
-        }
-        if (filename == null)
-        {
-            filename = getFileUnix();
-        }
-        if (filename == null)
-        {
-            filename = getFile();
-        }
-        return filename;
+        return FILE_NAME_KEYS.stream().map(fileSpecificationDictionary::getString)
+                .filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /**
@@ -392,15 +375,12 @@ public class PDComplexFileSpecification implements PDFileSpecification
     }
 
     /**
-     * @return the first/best available alternative of the embedded file
+     * @return the embedded file stream in the EF dictionary, looked up in the same order as {@link #getFilename()}
      */
     public PDEmbeddedFile getBestEmbeddedFile()
     {
-        return ofNullable(getEmbeddedFileUnicode()).orElseGet(
-                () -> ofNullable(getEmbeddedFileDos()).orElseGet(
-                        () -> ofNullable(getEmbeddedFileMac()).orElseGet(
-                                () -> ofNullable(getEmbeddedFileUnix()).orElseGet(
-                                        this::getEmbeddedFile))));
+        return FILE_NAME_KEYS.stream().map(this::embeddedFileFor).filter(Objects::nonNull)
+                .findFirst().orElse(null);
     }
 
     /**
