@@ -24,32 +24,25 @@ import java.util.Objects;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSStream;
+import org.sejda.sambox.pdmodel.common.PDDictionaryWrapper;
 
 /**
  * This represents a file specification.
  *
  * @author Ben Litchfield
  */
-public class PDComplexFileSpecification implements PDFileSpecification
+public class PDComplexFileSpecification extends PDDictionaryWrapper implements PDFileSpecification
 {
     private static final List<COSName> FILE_NAME_KEYS = List.of(COSName.UF, COSName.F, COSName.DOS,
             COSName.MAC, COSName.UNIX);
-
-    private final COSDictionary fileSpecificationDictionary;
 
     /**
      * @param dict The file specification dictionary.
      */
     public PDComplexFileSpecification(COSDictionary dict)
     {
-        this.fileSpecificationDictionary = ofNullable(dict).orElseGet(COSDictionary::new);
-        this.fileSpecificationDictionary.setItem(COSName.TYPE, COSName.FILESPEC);
-    }
-
-    @Override
-    public COSDictionary getCOSObject()
-    {
-        return fileSpecificationDictionary;
+        super(ofNullable(dict).orElseGet(COSDictionary::new));
+        getCOSObject().setItem(COSName.TYPE, COSName.FILESPEC);
     }
 
     /**
@@ -59,7 +52,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFilename()
     {
-        return FILE_NAME_KEYS.stream().map(fileSpecificationDictionary::getString)
+        return FILE_NAME_KEYS.stream().map(getCOSObject()::getString)
                 .filter(Objects::nonNull).findFirst().orElse(null);
     }
 
@@ -70,7 +63,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFileUnicode()
     {
-        return fileSpecificationDictionary.getString(COSName.UF);
+        return getCOSObject().getString(COSName.UF);
     }
 
     /**
@@ -82,13 +75,13 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setFileUnicode(String file)
     {
-        fileSpecificationDictionary.setString(COSName.UF, file);
+        getCOSObject().setString(COSName.UF, file);
     }
 
     @Override
     public String getFile()
     {
-        return fileSpecificationDictionary.getString(COSName.F);
+        return getCOSObject().getString(COSName.F);
     }
 
     /**
@@ -100,7 +93,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Override
     public void setFile(String file)
     {
-        fileSpecificationDictionary.setString(COSName.F, file);
+        getCOSObject().setString(COSName.F, file);
     }
 
     /**
@@ -110,7 +103,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFileDos()
     {
-        return fileSpecificationDictionary.getString(COSName.DOS);
+        return getCOSObject().getString(COSName.DOS);
     }
 
     /**
@@ -122,7 +115,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setFileDos(String file)
     {
-        fileSpecificationDictionary.setString(COSName.DOS, file);
+        getCOSObject().setString(COSName.DOS, file);
     }
 
     /**
@@ -132,7 +125,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFileMac()
     {
-        return fileSpecificationDictionary.getString(COSName.MAC);
+        return getCOSObject().getString(COSName.MAC);
     }
 
     /**
@@ -144,7 +137,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setFileMac(String file)
     {
-        fileSpecificationDictionary.setString(COSName.MAC, file);
+        getCOSObject().setString(COSName.MAC, file);
     }
 
     /**
@@ -154,7 +147,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFileUnix()
     {
-        return fileSpecificationDictionary.getString(COSName.UNIX);
+        return getCOSObject().getString(COSName.UNIX);
     }
 
     /**
@@ -166,7 +159,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setFileUnix(String file)
     {
-        fileSpecificationDictionary.setString(COSName.UNIX, file);
+        getCOSObject().setString(COSName.UNIX, file);
     }
 
     /**
@@ -177,7 +170,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setVolatile(boolean fileIsVolatile)
     {
-        fileSpecificationDictionary.setBoolean(COSName.V, fileIsVolatile);
+        getCOSObject().setBoolean(COSName.V, fileIsVolatile);
     }
 
     /**
@@ -187,7 +180,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public boolean isVolatile()
     {
-        return fileSpecificationDictionary.getBoolean(COSName.V, false);
+        return getCOSObject().getBoolean(COSName.V, false);
     }
 
     /**
@@ -290,8 +283,8 @@ public class PDComplexFileSpecification implements PDFileSpecification
 
     private PDEmbeddedFile embeddedFileFor(COSName key)
     {
-        return ofNullable(fileSpecificationDictionary.getDictionaryObject(COSName.EF,
-                COSDictionary.class)).map(ef -> ef.getDictionaryObject(key, COSStream.class))
+        return ofNullable(getCOSObject().getDictionaryObject(COSName.EF, COSDictionary.class)).map(
+                        ef -> ef.getDictionaryObject(key, COSStream.class))
                 .map(PDEmbeddedFile::new).orElse(null);
     }
 
@@ -301,12 +294,12 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     private void embeddedFile(COSName key, PDEmbeddedFile file)
     {
-        var ef = fileSpecificationDictionary.computeIfAbsent(COSName.EF, _ -> new COSDictionary(),
+        var ef = getCOSObject().computeIfAbsent(COSName.EF, _ -> new COSDictionary(),
                 COSDictionary.class);
         ef.setItem(key, file);
         if (ef.size() == 0)
         {
-            fileSpecificationDictionary.removeItem(COSName.EF);
+            getCOSObject().removeItem(COSName.EF);
         }
     }
 
@@ -338,7 +331,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setFileDescription(String description)
     {
-        fileSpecificationDictionary.setString(COSName.DESC, description);
+        getCOSObject().setString(COSName.DESC, description);
     }
 
     /**
@@ -348,7 +341,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public String getFileDescription()
     {
-        return fileSpecificationDictionary.getString(COSName.DESC);
+        return getCOSObject().getString(COSName.DESC);
     }
 
     /**
@@ -358,6 +351,6 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setCollectionItem(COSDictionary dictionary)
     {
-        fileSpecificationDictionary.setItem(COSName.CI, dictionary);
+        getCOSObject().setItem(COSName.CI, dictionary);
     }
 }

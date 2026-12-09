@@ -21,6 +21,7 @@ package org.sejda.sambox.pdmodel.common.filespecification;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.ByteArrayInputStream;
@@ -138,6 +139,15 @@ class PDComplexFileSpecificationTest
         spec.setEmbeddedFile(null);
 
         assertNull(spec.getCOSObject().getItem(COSName.EF));
+    }
+
+    @Test
+    void equalWhenWrappingTheSameDictionary()
+    {
+        var dict = new COSDictionary();
+
+        assertEquals(new PDComplexFileSpecification(dict), new PDComplexFileSpecification(dict));
+        assertNotEquals(new PDComplexFileSpecification(dict), new PDComplexFileSpecification(null));
     }
 
     private PDDocument multiFormatAttachment() throws IOException
