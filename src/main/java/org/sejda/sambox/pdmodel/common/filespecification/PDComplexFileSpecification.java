@@ -20,9 +20,7 @@ import static java.util.Optional.ofNullable;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
-import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSStream;
@@ -38,14 +36,13 @@ public class PDComplexFileSpecification implements PDFileSpecification
             COSName.MAC, COSName.UNIX);
 
     private final COSDictionary fileSpecificationDictionary;
-    private COSDictionary embeddedFileDictionary;
 
     /**
      * @param dict The file specification dictionary.
      */
     public PDComplexFileSpecification(COSDictionary dict)
     {
-        this.fileSpecificationDictionary = Optional.ofNullable(dict).orElseGet(COSDictionary::new);
+        this.fileSpecificationDictionary = ofNullable(dict).orElseGet(COSDictionary::new);
         this.fileSpecificationDictionary.setItem(COSName.TYPE, COSName.FILESPEC);
     }
 
@@ -53,26 +50,6 @@ public class PDComplexFileSpecification implements PDFileSpecification
     public COSDictionary getCOSObject()
     {
         return fileSpecificationDictionary;
-    }
-
-    private COSDictionary getEFDictionary()
-    {
-        if (embeddedFileDictionary == null && fileSpecificationDictionary != null)
-        {
-            embeddedFileDictionary = fileSpecificationDictionary.getDictionaryObject(COSName.EF,
-                    COSDictionary.class);
-        }
-        return embeddedFileDictionary;
-    }
-
-    private COSBase getObjectFromEFDictionary(COSName key)
-    {
-        COSDictionary ef = getEFDictionary();
-        if (ef != null)
-        {
-            return ef.getDictionaryObject(key);
-        }
-        return null;
     }
 
     /**
@@ -232,16 +209,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setEmbeddedFile(PDEmbeddedFile file)
     {
-        COSDictionary ef = getEFDictionary();
-        if (ef == null && file != null)
-        {
-            ef = new COSDictionary();
-            fileSpecificationDictionary.setItem(COSName.EF, ef);
-        }
-        if (ef != null)
-        {
-            ef.setItem(COSName.F, file);
-        }
+        embeddedFile(COSName.F, file);
     }
 
     /**
@@ -263,16 +231,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setEmbeddedFileDos(PDEmbeddedFile file)
     {
-        COSDictionary ef = getEFDictionary();
-        if (ef == null && file != null)
-        {
-            ef = new COSDictionary();
-            fileSpecificationDictionary.setItem(COSName.EF, ef);
-        }
-        if (ef != null)
-        {
-            ef.setItem(COSName.DOS, file);
-        }
+        embeddedFile(COSName.DOS, file);
     }
 
     /**
@@ -294,16 +253,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setEmbeddedFileMac(PDEmbeddedFile file)
     {
-        COSDictionary ef = getEFDictionary();
-        if (ef == null && file != null)
-        {
-            ef = new COSDictionary();
-            fileSpecificationDictionary.setItem(COSName.EF, ef);
-        }
-        if (ef != null)
-        {
-            ef.setItem(COSName.MAC, file);
-        }
+        embeddedFile(COSName.MAC, file);
     }
 
     /**
@@ -325,16 +275,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
     @Deprecated
     public void setEmbeddedFileUnix(PDEmbeddedFile file)
     {
-        COSDictionary ef = getEFDictionary();
-        if (ef == null && file != null)
-        {
-            ef = new COSDictionary();
-            fileSpecificationDictionary.setItem(COSName.EF, ef);
-        }
-        if (ef != null)
-        {
-            ef.setItem(COSName.UNIX, file);
-        }
+        embeddedFile(COSName.UNIX, file);
     }
 
     /**
@@ -349,8 +290,24 @@ public class PDComplexFileSpecification implements PDFileSpecification
 
     private PDEmbeddedFile embeddedFileFor(COSName key)
     {
-        return ofNullable(getObjectFromEFDictionary(key)).filter(s -> s instanceof COSStream)
-                .map(s -> (COSStream) s).map(PDEmbeddedFile::new).orElse(null);
+        return ofNullable(fileSpecificationDictionary.getDictionaryObject(COSName.EF,
+                COSDictionary.class)).map(ef -> ef.getDictionaryObject(key, COSStream.class))
+                .map(PDEmbeddedFile::new).orElse(null);
+    }
+
+    /**
+     * Puts the file in the EF dictionary under the given key, or removes the key if the file is
+     * null. An EF dictionary left empty is removed.
+     */
+    private void embeddedFile(COSName key, PDEmbeddedFile file)
+    {
+        var ef = fileSpecificationDictionary.computeIfAbsent(COSName.EF, _ -> new COSDictionary(),
+                COSDictionary.class);
+        ef.setItem(key, file);
+        if (ef.size() == 0)
+        {
+            fileSpecificationDictionary.removeItem(COSName.EF);
+        }
     }
 
     /**
@@ -362,16 +319,7 @@ public class PDComplexFileSpecification implements PDFileSpecification
      */
     public void setEmbeddedFileUnicode(PDEmbeddedFile file)
     {
-        COSDictionary ef = getEFDictionary();
-        if (ef == null && file != null)
-        {
-            ef = new COSDictionary();
-            fileSpecificationDictionary.setItem(COSName.EF, ef);
-        }
-        if (ef != null)
-        {
-            ef.setItem(COSName.UF, file);
-        }
+        embeddedFile(COSName.UF, file);
     }
 
     /**

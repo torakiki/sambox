@@ -21,6 +21,7 @@ package org.sejda.sambox.pdmodel.common.filespecification;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -80,6 +81,63 @@ class PDComplexFileSpecificationTest
         spec.setEmbeddedFileUnicode(embedded("unicode"));
 
         assertEquals("unicode", text(spec.getBestEmbeddedFile()));
+    }
+
+    @Test
+    void embeddedFileReadFromTheCurrentEFDictionary() throws IOException
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setEmbeddedFile(embedded("first"));
+        assertEquals("first", text(spec.getEmbeddedFile()));
+        var replacement = new COSDictionary();
+        replacement.setItem(COSName.F, embedded("second"));
+        spec.getCOSObject().setItem(COSName.EF, replacement);
+
+        assertEquals("second", text(spec.getEmbeddedFile()));
+    }
+
+    @Test
+    void embeddedFileSetAfterTheEFDictionaryWasRemoved() throws IOException
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setEmbeddedFile(embedded("first"));
+        assertEquals("first", text(spec.getEmbeddedFile()));
+        spec.getCOSObject().removeItem(COSName.EF);
+        spec.setEmbeddedFile(embedded("second"));
+
+        var reread = new PDComplexFileSpecification(spec.getCOSObject());
+        assertEquals("second", text(reread.getEmbeddedFile()));
+    }
+
+    @Test
+    void removingTheOnlyEmbeddedFileRemovesTheEFDictionary() throws IOException
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setEmbeddedFile(embedded("only"));
+        spec.setEmbeddedFile(null);
+
+        assertNull(spec.getCOSObject().getItem(COSName.EF));
+    }
+
+    @Test
+    void removingOneEmbeddedFileKeepsTheOther() throws IOException
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setEmbeddedFile(embedded("file"));
+        spec.setEmbeddedFileUnicode(embedded("unicode"));
+        spec.setEmbeddedFile(null);
+
+        assertNull(spec.getEmbeddedFile());
+        assertEquals("unicode", text(spec.getEmbeddedFileUnicode()));
+    }
+
+    @Test
+    void removingAnEmbeddedFileThatIsNotThere()
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setEmbeddedFile(null);
+
+        assertNull(spec.getCOSObject().getItem(COSName.EF));
     }
 
     private PDDocument multiFormatAttachment() throws IOException
