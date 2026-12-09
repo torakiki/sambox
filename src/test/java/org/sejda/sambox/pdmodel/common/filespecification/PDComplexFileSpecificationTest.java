@@ -150,6 +150,42 @@ class PDComplexFileSpecificationTest
         assertNotEquals(new PDComplexFileSpecification(dict), new PDComplexFileSpecification(null));
     }
 
+    @Test
+    void afRelationshipDefaultsToUnspecified()
+    {
+        assertEquals(COSName.UNSPECIFIED, new PDComplexFileSpecification(null).getAFRelationship());
+    }
+
+    @Test
+    void afRelationshipIsWrittenAsAName()
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setAFRelationship(COSName.getPDFName("Data"));
+
+        assertEquals(COSName.getPDFName("Data"), spec.getAFRelationship());
+        assertEquals(COSName.getPDFName("Data"),
+                spec.getCOSObject().getItem(COSName.AF_RELATIONSHIP));
+    }
+
+    @Test
+    void afRelationshipThatIsNotANameIsUnspecified()
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.getCOSObject().setString(COSName.AF_RELATIONSHIP, "Data");
+
+        assertEquals(COSName.UNSPECIFIED, spec.getAFRelationship());
+    }
+
+    @Test
+    void nullAFRelationshipRemovesTheEntry()
+    {
+        var spec = new PDComplexFileSpecification(null);
+        spec.setAFRelationship(COSName.SUPPLEMENT);
+        spec.setAFRelationship(null);
+
+        assertNull(spec.getCOSObject().getItem(COSName.AF_RELATIONSHIP));
+    }
+
     private PDDocument multiFormatAttachment() throws IOException
     {
         return PDFParser.parse(SeekableSources.inMemorySeekableSourceFrom(

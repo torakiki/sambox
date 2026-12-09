@@ -55,6 +55,7 @@ public final class COSName extends COSBase implements Comparable<COSName>
     public static final COSName AESV2 = newCommonInstance("AESV2");
     public static final COSName AESV3 = newCommonInstance("AESV3");
     public static final COSName AF = newCommonInstance("AF");
+    public static final COSName AF_RELATIONSHIP = newCommonInstance("AFRelationship");
     public static final COSName AFTER = newCommonInstance("After");
     public static final COSName AIS = newCommonInstance("AIS");
     public static final COSName ALL_OFF = newCommonInstance("AllOff");
@@ -553,6 +554,7 @@ public final class COSName extends COSBase implements Comparable<COSName>
     public static final COSName UF = newCommonInstance("UF");
     public static final COSName UNCHANGED = newCommonInstance("Unchanged");
     public static final COSName UNIX = newCommonInstance("Unix");
+    public static final COSName UNSPECIFIED = newCommonInstance("Unspecified");
     public static final COSName URI = newCommonInstance("URI");
     public static final COSName URL = newCommonInstance("URL");
     public static final COSName URL_TYPE = newCommonInstance("URLType");

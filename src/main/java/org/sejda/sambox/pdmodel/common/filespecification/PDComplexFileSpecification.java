@@ -365,4 +365,24 @@ public class PDComplexFileSpecification extends PDDictionaryWrapper implements P
     {
         getCOSObject().setItem(COSName.CI, dictionary);
     }
+
+    /**
+     * @return the relationship between this file and the component of the document that refers to
+     * it (PDF 2.0), {@link COSName#UNSPECIFIED} if the AFRelationship entry is missing.
+     */
+    public COSName getAFRelationship()
+    {
+        return getCOSObject().getCOSName(COSName.AF_RELATIONSHIP, COSName.UNSPECIFIED);
+    }
+
+    /**
+     * Sets the AFRelationship entry (PDF 2.0).
+     *
+     * @param relationship one of Source, Data, Alternative, Supplement, EncryptedPayload, FormData,
+     *                     Schema, Unspecified or a second-class name. Null removes the entry.
+     */
+    public void setAFRelationship(COSName relationship)
+    {
+        getCOSObject().setItem(COSName.AF_RELATIONSHIP, relationship);
+    }
 }
