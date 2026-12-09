@@ -22,12 +22,18 @@ package org.sejda.sambox.pdmodel.interactive.form;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+
 import org.junit.jupiter.api.Test;
+import org.sejda.io.SeekableSources;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSInteger;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
+import org.sejda.sambox.pdmodel.PDPage;
 
 class PDFieldFactoryTest
 {
@@ -113,6 +119,33 @@ class PDFieldFactoryTest
     }
 
     @Test
+    void parentLoopWithoutFieldType()
+    {
+        var kid = kidInAParentLoop();
+        assertInstanceOf(PDNonTerminalField.class, PDFieldFactory.createField(form, kid, null));
+    }
+
+    @Test
+    void parentLoopWithoutFieldTypeInAParsedFile() throws IOException
+    {
+        var out = new ByteArrayOutputStream();
+        try (var document = new PDDocument())
+        {
+            document.addPage(new PDPage());
+            var acroForm = new PDAcroForm(document);
+            acroForm.getCOSObject().setItem(COSName.FIELDS, new COSArray(kidInAParentLoop()));
+            document.getDocumentCatalog().setAcroForm(acroForm);
+            document.writeTo(out);
+        }
+        try (var document = PDFParser.parse(
+                SeekableSources.inMemorySeekableSourceFrom(out.toByteArray())))
+        {
+            var fields = document.getDocumentCatalog().getAcroForm().getFields();
+            assertInstanceOf(PDNonTerminalField.class, fields.getFirst());
+        }
+    }
+
+    @Test
     void childAddedToAParentInheritsFromIt()
     {
         var parent = new PDNonTerminalField(form);
@@ -145,6 +178,14 @@ class PDFieldFactoryTest
         kid.setString(COSName.T, "Kid");
         kid.setItem(COSName.PARENT, parent);
         parent.setItem(COSName.KIDS, new COSArray(kid));
+        return kid;
+    }
+
+    private static COSDictionary kidInAParentLoop()
+    {
+        var parent = new COSDictionary();
+        var kid = kidOf(parent);
+        parent.setItem(COSName.PARENT, kid);
         return kid;
     }
 

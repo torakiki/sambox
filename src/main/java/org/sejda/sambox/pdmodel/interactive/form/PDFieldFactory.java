@@ -22,7 +22,6 @@ import static java.util.Objects.nonNull;
 import static java.util.Optional.ofNullable;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Set;
@@ -32,7 +31,6 @@ import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSNumber;
-import org.sejda.sambox.util.ObjectIdUtils;
 
 /**
  * A PDField factory.
@@ -202,33 +200,23 @@ public final class PDFieldFactory
         return null;
     }
 
-    private static String findFieldType(COSDictionary dic)
+    /**
+     * @return the field type of the field or of its closest ancestor that has one. Null if none has
+     * it
+     */
+    private static String findFieldType(COSDictionary field)
     {
-        return findFieldType(dic, new HashSet<>());
-    }
-
-    private static String findFieldType(COSDictionary dic, Set<String> visitedObjectIds)
-    {
-        String retval = dic.getNameAsString(COSName.FT);
-        if (retval == null)
+        Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        COSDictionary current = field;
+        while (nonNull(current) && visited.add(current))
         {
-            COSDictionary parent = dic.getDictionaryObject(COSName.PARENT, COSName.P,
-                    COSDictionary.class);
-            
-            if (parent != null && parent != dic)
+            String fieldType = current.getNameAsString(COSName.FT);
+            if (nonNull(fieldType))
             {
-                String objId = ObjectIdUtils.getObjectIdOf(dic);
-                if(!objId.isBlank() && visitedObjectIds.contains(objId))
-                {
-                    // prevent infinite recursion
-                    return null;
-                }
-
-                visitedObjectIds.add(objId);
-                
-                retval = findFieldType(parent, visitedObjectIds);
+                return fieldType;
             }
+            current = current.getDictionaryObject(COSName.PARENT, COSName.P, COSDictionary.class);
         }
-        return retval;
+        return null;
     }
 }
