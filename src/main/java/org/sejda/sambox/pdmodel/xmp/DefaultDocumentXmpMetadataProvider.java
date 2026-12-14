@@ -29,19 +29,24 @@ import java.util.GregorianCalendar;
 import java.util.function.Consumer;
 
 import org.apache.xmpbox.XMPMetadata;
+import org.apache.xmpbox.XmpConstants;
 import org.apache.xmpbox.schema.AdobePDFSchema;
 import org.apache.xmpbox.schema.DublinCoreSchema;
 import org.apache.xmpbox.schema.XMPBasicSchema;
 import org.apache.xmpbox.schema.XMPSchema;
 import org.apache.xmpbox.type.AbstractSimpleProperty;
+import org.apache.xmpbox.type.ArrayProperty;
+import org.apache.xmpbox.type.Attribute;
 import org.apache.xmpbox.xml.DomXmpParser;
 import org.apache.xmpbox.xml.XmpParsingException;
 import org.apache.xmpbox.xml.XmpSerializer;
+import org.sejda.commons.util.StringUtils;
 import org.sejda.sambox.pdmodel.PDDocument;
 import org.sejda.sambox.pdmodel.PDDocumentInformation;
 import org.sejda.sambox.pdmodel.common.PDMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import javax.xml.XMLConstants;
 import javax.xml.transform.TransformerException;
 
 /**
@@ -111,19 +116,49 @@ public class DefaultDocumentXmpMetadataProvider implements DocumentXmpMetadataPr
         ofNullable(documentInformation.getAuthor()).filter(
                         a -> ofNullable(dcSchema.getCreators()).map(l -> !l.contains(a)).orElse(true))
                 .ifPresent(dcSchema::addCreator);
+        sameAboutInAllSchemas(metadata);
         return metadata;
     }
 
     /**
+     * XMP requires the same rdf:about in all the rdf:Description elements, while the schemas
+     * created by xmpbox have an empty one
+     */
+    private static void sameAboutInAllSchemas(XMPMetadata metadata)
+    {
+        var schemas = metadata.getAllSchemas();
+        schemas.stream().map(XMPSchema::getAboutValue).filter(StringUtils::isNotEmpty).findFirst()
+                .ifPresent(about -> schemas.forEach(schema -> schema.setAboutAsSimple(about)));
+    }
+
+    /**
      * Malformed XMP can have array properties written as simple values (e.g.
-     * {@code <dc:creator>Name</dc:creator>}), which the lenient parser accepts. We replace the
-     * simple value with an array containing it.
+     * {@code <dc:creator>Name</dc:creator>}) or a language alternative with an item without
+     * xml:lang (seen in iText 5.0.6 and HP scanner packets, one item each), which the lenient parser
+     * accepts. We replace the simple value with an array containing it and give the default
+     * language to the items without one, since ISO 16684-1 8.2.2.4 says each item of a language
+     * alternative shall have an xml:lang qualifier and xmpbox can't update the items without it. An
+     * x-default item may be the only item of the array.
      */
     private static void sanitizeValues(DublinCoreSchema dcSchema)
     {
         simpleToArrayProperty(dcSchema, DublinCoreSchema.CREATOR, dcSchema::addCreator);
         simpleToArrayProperty(dcSchema, DublinCoreSchema.TITLE, dcSchema::setTitle);
         simpleToArrayProperty(dcSchema, DublinCoreSchema.DESCRIPTION, dcSchema::setDescription);
+        defaultLanguageWhereMissing(dcSchema, DublinCoreSchema.TITLE);
+        defaultLanguageWhereMissing(dcSchema, DublinCoreSchema.DESCRIPTION);
+    }
+
+    private static void defaultLanguageWhereMissing(XMPSchema schema, String name)
+    {
+        if (schema.getAbstractProperty(name) instanceof ArrayProperty array)
+        {
+            array.getContainer().getAllProperties().stream()
+                    .filter(item -> isNull(item.getAttribute(XmpConstants.LANG_NAME))).forEach(
+                            item -> item.setAttribute(
+                                    new Attribute(XMLConstants.XML_NS_URI, XmpConstants.LANG_NAME,
+                                            XmpConstants.X_DEFAULT)));
+        }
     }
 
     private static void simpleToArrayProperty(XMPSchema schema, String name,
