@@ -83,9 +83,7 @@ public class WinAnsiEncoding extends Encoding
             { 0165, "u" }, { 0372, "uacute" }, { 0373, "ucircumflex" }, { 0374, "udieresis" },
             { 0371, "ugrave" }, { 0137, "underscore" }, { 0166, "v" }, { 0167, "w" }, { 0170, "x" },
             { 0171, "y" }, { 0375, "yacute" }, { 0377, "ydieresis" }, { 0245, "yen" },
-            { 0172, "z" }, { 0236, "zcaron" }, { 060, "zero" },
-            // adding some additional mappings as defined in Appendix D of the pdf spec
-            { 0240, "nbspace" }, { 0255, "sfthyphen" } };
+            { 0172, "z" }, { 0236, "zcaron" }, { 060, "zero" } };
 
     /**
      * Singleton instance of this class.
@@ -103,6 +101,10 @@ public class WinAnsiEncoding extends Encoding
         {
             add((Integer) encodingEntry[CHAR_CODE], encodingEntry[CHAR_NAME].toString());
         }
+        // ISO 32000-1 Annex D: duplicate codes of space and hyphen meaning a nonbreaking space and
+        // a soft hyphen
+        addDuplicate(0240, "space", "nbspace");
+        addDuplicate(0255, "hyphen", "sfthyphen");
 
         // From the PDF specification:
         // In WinAnsiEncoding, all unused codes greater than 40 map to the bullet character.

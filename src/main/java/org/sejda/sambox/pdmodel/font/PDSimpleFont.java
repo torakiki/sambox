@@ -279,13 +279,13 @@ public abstract class PDSimpleFont extends PDFont
         // if the font is a "simple font" and uses MacRoman/MacExpert/WinAnsi[Encoding]
         // or has Differences with names from only Adobe Standard and/or Symbol, then:
         //
-        // a) Map the character codes to names
+        // a) Map the character codes to names (of their meaning, e.g. nbspace for WinAnsi 240)
         // b) Look up the name in the Adobe Glyph List to obtain the Unicode value
 
         String name = null;
         if (encoding != null)
         {
-            name = encoding.getName(code);
+            name = encoding.getNameForUnicodeMapping(code);
             unicode = unicodeGlyphList.toUnicode(name);
             if (unicode != null)
             {

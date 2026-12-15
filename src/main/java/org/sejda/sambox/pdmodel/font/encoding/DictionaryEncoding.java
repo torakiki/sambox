@@ -63,6 +63,7 @@ public class DictionaryEncoding extends Encoding
 
         codeToName.putAll(this.baseEncoding.codeToName);
         inverted.putAll(this.baseEncoding.inverted);
+        unicodeMappingNames.putAll(this.baseEncoding.unicodeMappingNames);
         applyDifferences();
     }
 
@@ -124,6 +125,7 @@ public class DictionaryEncoding extends Encoding
 
         codeToName.putAll(baseEncoding.codeToName);
         inverted.putAll(baseEncoding.inverted);
+        unicodeMappingNames.putAll(baseEncoding.unicodeMappingNames);
         applyDifferences();
     }
 

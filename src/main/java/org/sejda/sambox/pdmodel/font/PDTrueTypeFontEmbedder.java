@@ -40,8 +40,6 @@ import org.sejda.sambox.pdmodel.font.encoding.GlyphList;
  */
 final class PDTrueTypeFontEmbedder extends TrueTypeEmbedder
 {
-    private final Encoding fontEncoding;
-
     /**
      * Creates a new TrueType font embedder for the given TTF as a PDTrueTypeFont.
      *
@@ -56,66 +54,53 @@ final class PDTrueTypeFontEmbedder extends TrueTypeEmbedder
         super(dict, ttf, false);
         dict.setItem(COSName.SUBTYPE, COSName.TRUE_TYPE);
         
-        GlyphList glyphList = GlyphList.getAdobeGlyphList();
-        this.fontEncoding = encoding;
         dict.setItem(COSName.ENCODING, encoding.getCOSObject());
         fontDescriptor.setSymbolic(false);
         fontDescriptor.setNonSymbolic(true);
         
         // add the font descriptor
         dict.setItem(COSName.FONT_DESC, fontDescriptor);
-
-        // set the glyph widths
-        setWidths(dict, glyphList);
     }
 
     /**
      * Sets the glyph widths in the font dictionary.
      */
-    private void setWidths(COSDictionary font, GlyphList glyphList) throws IOException
+    void setWidths(PDTrueTypeFont font) throws IOException
     {
         float scaling = 1000f / ttf.getHeader().getUnitsPerEm();
         HorizontalMetricsTable hmtx = ttf.getHorizontalMetrics();
 
-        Map<Integer, String> codeToName = getFontEncoding().getCodeToNameMap();
+        Encoding encoding = font.getEncoding();
+        Map<Integer, String> codeToName = encoding.getCodeToNameMap();
 
         int firstChar = Collections.min(codeToName.keySet());
         int lastChar = Collections.max(codeToName.keySet());
 
         List<Integer> widths = new ArrayList<>(lastChar - firstChar + 1);
-        for (int i = 0; i < lastChar - firstChar + 1; i++)
+        for (int code = firstChar; code <= lastChar; code++)
         {
-            widths.add(0);
-        }
-
-        // a character code is mapped to a glyph name via the provided font encoding
-        // afterwards, the glyph name is translated to a glyph ID.
-        for (Map.Entry<Integer, String> entry : codeToName.entrySet())
-        {
-            int code = entry.getKey();
-            String name = entry.getValue();
-
-            if (code >= firstChar && code <= lastChar)
+            String name = codeToName.get(code);
+            if (name == null)
             {
-                String uni = glyphList.toUnicode(name);
-                int charCode = uni.codePointAt(0);
-                int gid = cmapLookup.getGlyphId(charCode);
-                widths.set(entry.getKey() - firstChar,
-                           Math.round(hmtx.getAdvanceWidth(gid) * scaling));
+                widths.add(0);
+            }
+            else if (!name.equals(encoding.getNameForUnicodeMapping(code)))
+            {
+                // A subset may contain only the fallback glyph for this duplicate code.
+                widths.add(Math.round(font.getWidthFromFont(code)));
+            }
+            else
+            {
+                String unicode = GlyphList.getAdobeGlyphList().toUnicode(name);
+                int gid = cmapLookup.getGlyphId(unicode.codePointAt(0));
+                widths.add(Math.round(hmtx.getAdvanceWidth(gid) * scaling));
             }
         }
 
-        font.setInt(COSName.FIRST_CHAR, firstChar);
-        font.setInt(COSName.LAST_CHAR, lastChar);
-        font.setItem(COSName.WIDTHS, COSArray.fromIntegers(widths));
-    }
-
-    /**
-     * @return the font's encoding.
-     */
-    public Encoding getFontEncoding()
-    {
-        return fontEncoding;
+        COSDictionary dict = font.getCOSObject();
+        dict.setInt(COSName.FIRST_CHAR, firstChar);
+        dict.setInt(COSName.LAST_CHAR, lastChar);
+        dict.setItem(COSName.WIDTHS, COSArray.fromIntegers(widths));
     }
 
     @Override

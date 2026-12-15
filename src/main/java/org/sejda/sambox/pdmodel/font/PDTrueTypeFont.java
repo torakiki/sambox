@@ -70,13 +70,10 @@ public class PDTrueTypeFont extends PDSimpleFont implements PDVectorFont
 
     static
     {
-        Map<Integer, String> codeToName = MacOSRomanEncoding.INSTANCE.getCodeToNameMap();
-        for (Map.Entry<Integer, String> entry : codeToName.entrySet())
+        var macRoman = MacOSRomanEncoding.INSTANCE;
+        for (int code : macRoman.getCodeToNameMap().keySet())
         {
-            if (!INVERTED_MACOS_ROMAN.containsKey(entry.getValue()))
-            {
-                INVERTED_MACOS_ROMAN.put(entry.getValue(), entry.getKey());
-            }
+            INVERTED_MACOS_ROMAN.putIfAbsent(macRoman.getNameForUnicodeMapping(code), code);
         }
     }
 
@@ -217,6 +214,7 @@ public class PDTrueTypeFont extends PDSimpleFont implements PDVectorFont
         isEmbedded = true;
         isDamaged = false;
         glyphList = GlyphList.getAdobeGlyphList();
+        embedder.setWidths(this);
     }
 
     /**
@@ -524,31 +522,13 @@ public class PDTrueTypeFont extends PDSimpleFont implements PDVectorFont
             {
                 return 0;
             }
-            // (3, 1) - (Windows, Unicode)
-            if (cmapWinUnicode != null)
+            gid = nameToGID(name);
+            // fonts subset by the meaning of duplicate codes, like the nonbreaking space of
+            // WinAnsi 240, might not have the glyph of the code
+            String unicodeName = encoding.getNameForUnicodeMapping(code);
+            if (gid == 0 && !unicodeName.equals(name))
             {
-                String unicode = GlyphList.getAdobeGlyphList().toUnicode(name);
-                if (unicode != null)
-                {
-                    int uni = unicode.codePointAt(0);
-                    gid = cmapWinUnicode.getGlyphId(uni);
-                }
-            }
-
-            // (1, 0) - (Macintosh, Roman)
-            if (gid == 0 && cmapMacRoman != null)
-            {
-                Integer macCode = INVERTED_MACOS_ROMAN.get(name);
-                if (macCode != null)
-                {
-                    gid = cmapMacRoman.getGlyphId(macCode);
-                }
-            }
-
-            // 'post' table
-            if (gid == 0)
-            {
-                gid = ttf.nameToGID(name);
+                gid = nameToGID(unicodeName);
             }
         }
         else // symbolic
@@ -564,11 +544,14 @@ public class PDTrueTypeFont extends PDSimpleFont implements PDVectorFont
                     {
                         return 0;
                     }
-                    String unicode = GlyphList.getAdobeGlyphList().toUnicode(name);
-                    if (unicode != null)
+                    gid = winUnicodeGID(name);
+                    if (gid == 0)
                     {
-                        int uni = unicode.codePointAt(0);
-                        gid = cmapWinUnicode.getGlyphId(uni);
+                        String unicodeName = encoding.getNameForUnicodeMapping(code);
+                        if (!unicodeName.equals(name))
+                        {
+                            gid = winUnicodeGID(unicodeName);
+                        }
                     }
                 }
                 else
@@ -609,6 +592,43 @@ public class PDTrueTypeFont extends PDSimpleFont implements PDVectorFont
             {
                 gid = cmapMacRoman.getGlyphId(code);
             }
+        }
+        return gid;
+    }
+
+    private int winUnicodeGID(String name)
+    {
+        String unicode = GlyphList.getAdobeGlyphList().toUnicode(name);
+        return unicode == null ? 0 : cmapWinUnicode.getGlyphId(unicode.codePointAt(0));
+    }
+
+    /**
+     * Returns the GID of the glyph name of a non-symbolic font, looking it up in the (3, 1) cmap by
+     * its Unicode, in the (1, 0) cmap by its MacOSRoman code and in the 'post' table.
+     */
+    private int nameToGID(String name) throws IOException
+    {
+        int gid = 0;
+        // (3, 1) - (Windows, Unicode)
+        if (cmapWinUnicode != null)
+        {
+            gid = winUnicodeGID(name);
+        }
+
+        // (1, 0) - (Macintosh, Roman)
+        if (gid == 0 && cmapMacRoman != null)
+        {
+            Integer macCode = INVERTED_MACOS_ROMAN.get(name);
+            if (macCode != null)
+            {
+                gid = cmapMacRoman.getGlyphId(macCode);
+            }
+        }
+
+        // 'post' table
+        if (gid == 0)
+        {
+            gid = ttf.nameToGID(name);
         }
         return gid;
     }

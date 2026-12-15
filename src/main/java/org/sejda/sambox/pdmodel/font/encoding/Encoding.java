@@ -16,12 +16,12 @@
  */
 package org.sejda.sambox.pdmodel.font.encoding;
 
-import org.sejda.sambox.cos.COSName;
-import org.sejda.sambox.cos.COSObjectable;
-
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+
+import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSObjectable;
 
 /**
  * A PostScript encoding vector, maps character codes to glyph names.
@@ -71,6 +71,14 @@ public abstract class Encoding implements COSObjectable
     protected final Map<String, Integer> inverted = new HashMap<>(250);
 
     /**
+     * code-to-name map of the duplicate codes that mean a character different from their glyph.
+     * Derived classes should not modify the map after class construction.
+     *
+     * @see #addDuplicate(int, String, String)
+     */
+    protected final Map<Integer, String> unicodeMappingNames = new HashMap<>();
+
+    /**
      * Returns an unmodifiable view of the code -&gt; name mapping.
      *
      * @return the code -&gt; name map
@@ -109,6 +117,23 @@ public abstract class Encoding implements COSObjectable
     }
 
     /**
+     * Adds a duplicate code of a glyph that means a different character, like WinAnsiEncoding 240,
+     * typographically the same as space but meaning a nonbreaking space (ISO 32000-1 Annex D). The
+     * code selects the glyph name, while the name of its meaning maps it to Unicode and can be
+     * encoded with the code. Should only be used during construction of the class.
+     *
+     * @param code        character code
+     * @param name        PostScript glyph name
+     * @param unicodeName PostScript name used for Unicode mapping
+     */
+    protected void addDuplicate(int code, String name, String unicodeName)
+    {
+        add(code, name);
+        unicodeMappingNames.put(code, unicodeName);
+        inverted.putIfAbsent(unicodeName, code);
+    }
+
+    /**
      * This will add a character encoding. An already existing mapping is overwritten when creating
      * the reverse mapping.
      *
@@ -127,6 +152,11 @@ public abstract class Encoding implements COSObjectable
             {
                 inverted.remove(oldName);
             }
+        }
+        String oldUnicodeName = unicodeMappingNames.remove(code);
+        if (oldUnicodeName != null)
+        {
+            inverted.remove(oldUnicodeName, code);
         }
         inverted.put(name, code);
         codeToName.put(code, name);
@@ -166,6 +196,19 @@ public abstract class Encoding implements COSObjectable
             return name;
         }
         return ".notdef";
+    }
+
+    /**
+     * Returns the PostScript name used for Unicode mapping. This is normally the glyph name. For
+     * example, WinAnsi code 0240 selects the space glyph but maps to Unicode via nbspace.
+     *
+     * @param code character code
+     * @return PostScript name of the character
+     * @see #getName(int)
+     */
+    public String getNameForUnicodeMapping(int code)
+    {
+        return unicodeMappingNames.getOrDefault(code, getName(code));
     }
 
     /**
