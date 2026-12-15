@@ -17,7 +17,9 @@
 package org.sejda.sambox.pdmodel.graphics.color;
 
 import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.pdmodel.MissingResourceException;
 import org.sejda.sambox.pdmodel.PDResources;
 import org.sejda.sambox.pdmodel.graphics.pattern.PDAbstractPattern;
 
@@ -115,16 +117,57 @@ public final class PDPattern extends PDSpecialColorSpace
      *
      * @param color color containing a pattern name
      * @return pattern for the given color
-     * @throws java.io.IOException if the pattern name was not found.
+     * @throws MissingResourceException if the pattern name was not found.
+     * @throws java.io.IOException      if the pattern could not be read.
      */
     public PDAbstractPattern getPattern(PDColor color) throws IOException
     {
-        PDAbstractPattern pattern = resources.getPattern(color.getPatternName());
+        PDAbstractPattern pattern =
+                resources != null ? resources.getPattern(color.getPatternName()) : null;
         if (pattern == null)
         {
-            throw new IOException("pattern " + color.getPatternName() + " was not found");
+            throw new MissingResourceException(
+                    "pattern " + color.getPatternName() + " was not found");
         }
         return pattern;
+    }
+
+    /**
+     * Returns true if the resources of this color space have a pattern with the given name.
+     *
+     * @param name name of the pattern resource
+     */
+    public boolean hasPattern(COSName name)
+    {
+        if (resources == null || name == null)
+        {
+            return false;
+        }
+        COSDictionary patterns = resources.getCOSObject()
+                .getDictionaryObject(COSName.PATTERN, COSDictionary.class);
+        return patterns != null && patterns.getDictionaryObject(name) != null;
+    }
+
+    /**
+     * Returns a pattern color space like this one that looks up the patterns in the given
+     * resources. A pattern name is an entry of the resources of the content stream where the color
+     * is set (scn, SCN), and that is not always the stream where the color space was selected (cs,
+     * CS): a form xobject inherits the color space of the stream that shows it.
+     *
+     * @param resources the resources where patterns are looked up
+     * @return this color space if it already uses the given resources, otherwise a new one
+     */
+    public PDPattern withResources(PDResources resources)
+    {
+        if (resources == null || resources == this.resources)
+        {
+            return this;
+        }
+        if (underlyingColorSpace != null)
+        {
+            return new PDPattern(resources, underlyingColorSpace);
+        }
+        return new PDPattern(resources);
     }
 
     /**

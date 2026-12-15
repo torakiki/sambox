@@ -24,6 +24,7 @@ import org.sejda.sambox.contentstream.operator.Operator;
 import org.sejda.sambox.contentstream.operator.OperatorProcessor;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
+import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSNumber;
 import org.sejda.sambox.pdmodel.graphics.color.PDColor;
 import org.sejda.sambox.pdmodel.graphics.color.PDColorSpace;
@@ -40,7 +41,11 @@ public abstract class SetColor extends OperatorProcessor
     public void process(Operator operator, List<COSBase> arguments) throws IOException
     {
         PDColorSpace colorSpace = getColorSpace();
-        if (!(colorSpace instanceof PDPattern))
+        if (colorSpace instanceof PDPattern pattern)
+        {
+            colorSpace = patternColorSpace(pattern, arguments);
+        }
+        else
         {
             if (arguments.size() < colorSpace.getNumberOfComponents())
             {
@@ -54,6 +59,26 @@ public abstract class SetColor extends OperatorProcessor
         COSArray array = new COSArray();
         array.addAll(arguments);
         setColor(new PDColor(array, colorSpace));
+    }
+
+    /**
+     * The pattern name is an entry of the resources of the content stream being processed, while
+     * the color space looks it up in the resources of the stream where it was selected. They
+     * differ when the color space is inherited, e.g. selected in a page and used in a form
+     * xobject. If the current resources have the pattern, the color gets a color space that uses
+     * them, otherwise we leave things as they are.
+     */
+    private PDPattern patternColorSpace(PDPattern colorSpace, List<COSBase> arguments)
+    {
+        if (!arguments.isEmpty() && arguments.get(arguments.size() - 1) instanceof COSName name)
+        {
+            PDPattern current = colorSpace.withResources(getContext().getResources());
+            if (current != colorSpace && current.hasPattern(name))
+            {
+                return current;
+            }
+        }
+        return colorSpace;
     }
 
     /**

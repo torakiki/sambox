@@ -64,6 +64,7 @@ import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.pdmodel.MissingResourceException;
 import org.sejda.sambox.pdmodel.PDResources;
 import org.sejda.sambox.pdmodel.common.PDRectangle;
 import org.sejda.sambox.pdmodel.common.function.PDFunction;
@@ -357,7 +358,13 @@ public class PageDrawer extends PDFGraphicsStreamEngine
         }
         else
         {
-            PDAbstractPattern pattern = patternSpace.getPattern(color);
+            PDAbstractPattern pattern = findPattern(patternSpace, color);
+            if (pattern == null)
+            {
+                // transparent, same as viewers do: what is painted with a missing pattern leaves
+                // no marks
+                return new Color(0, 0, 0, 0);
+            }
             if (pattern instanceof PDTilingPattern tilingPattern)
             {
 
@@ -386,6 +393,24 @@ public class PageDrawer extends PDFGraphicsStreamEngine
                         Matrix.concatenate(getInitialMatrix(), shadingPattern.getMatrix()));
 
             }
+        }
+    }
+
+    /**
+     * @return the pattern of the given color or null if the resources have no such pattern. A
+     * missing pattern must not stop the rendering of the page: letting the exception reach the
+     * operator would also leave the current path in place, to be painted by the next operator.
+     */
+    private PDAbstractPattern findPattern(PDPattern patternSpace, PDColor color) throws IOException
+    {
+        try
+        {
+            return patternSpace.getPattern(color);
+        }
+        catch (MissingResourceException e)
+        {
+            LOG.warn("{}, nothing is painted", e.getMessage());
+            return null;
         }
     }
 
@@ -915,7 +940,7 @@ public class PageDrawer extends PDFGraphicsStreamEngine
         if (color.getColorSpace() instanceof PDPattern)
         {
             PDColorSpace colorSpace = color.getColorSpace();
-            PDAbstractPattern pat = ((PDPattern) colorSpace).getPattern(color);
+            PDAbstractPattern pat = findPattern((PDPattern) colorSpace, color);
             if (pat instanceof PDShadingPattern)
             {
                 PDShading shading = ((PDShadingPattern) pat).getShading();
