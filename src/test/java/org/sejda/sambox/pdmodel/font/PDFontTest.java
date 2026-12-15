@@ -20,6 +20,7 @@
 package org.sejda.sambox.pdmodel.font;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -52,6 +53,8 @@ import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
 import org.sejda.sambox.pdmodel.PDPage;
 import org.sejda.sambox.pdmodel.PDPageContentStream;
+import org.sejda.sambox.pdmodel.PDResources;
+import org.sejda.sambox.pdmodel.common.PDStream;
 import org.sejda.sambox.pdmodel.font.encoding.WinAnsiEncoding;
 import org.sejda.sambox.rendering.PDFRenderer;
 import org.sejda.sambox.text.PDFTextStripper;
@@ -489,5 +492,74 @@ public class PDFontTest
         GeneralPath path2 = tr.getPath(248);
         Assert.assertFalse(path2.getPathIterator(null).isDone()); // not empty
         Assert.assertTrue(new Area(path1).equals(new Area(path2))); // assertEquals does not test equals()
+    }
+
+    /**
+     * An embedded CIDFontType2 whose cmap table cannot be read (e.g. as written by Microsoft Print To PDF) is still
+     * used to draw the text, the cmap is not needed to find its glyphs.
+     */
+    @Test
+    public void embeddedCIDFontType2WithUnreadableCmap() throws IOException
+    {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        Area expected;
+        try (PDDocument doc = new PDDocument())
+        {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            PDType0Font font;
+            try (InputStream ttf = PDFontTest.class.getResourceAsStream(
+                    "/org/sejda/sambox/resources/ttf/LiberationSans-Regular.ttf"))
+            {
+                font = PDType0Font.load(doc, ttf, false);
+            }
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page))
+            {
+                cs.beginText();
+                cs.setFont(font, 10);
+                cs.newLineAtOffset(50, 700);
+                cs.showText("Chuck Norris");
+                cs.endText();
+            }
+            expected = new Area(font.getPath(font.readCode(new java.io.ByteArrayInputStream(font.encode("C")))));
+            assertFalse(expected.isEmpty());
+
+            PDFontDescriptor descriptor = font.getDescendantFont().getFontDescriptor();
+            byte[] fontFile = descriptor.getFontFile2().toByteArray();
+            // the format of the first cmap subtable becomes one that does not exist
+            int numTables = ((fontFile[4] & 0xFF) << 8) | (fontFile[5] & 0xFF);
+            int cmapOffset = -1;
+            for (int i = 0; i < numTables; i++)
+            {
+                int record = 12 + 16 * i;
+                if ("cmap".equals(new String(fontFile, record, 4, java.nio.charset.StandardCharsets.US_ASCII)))
+                {
+                    cmapOffset = java.nio.ByteBuffer.wrap(fontFile, record + 8, 4).getInt();
+                }
+            }
+            assertTrue(cmapOffset > 0);
+            int numSubtables = ((fontFile[cmapOffset + 2] & 0xFF) << 8) | (fontFile[cmapOffset + 3] & 0xFF);
+            for (int i = 0; i < numSubtables; i++)
+            {
+                int subtable = cmapOffset + java.nio.ByteBuffer.wrap(fontFile, cmapOffset + 4 + 8 * i + 4, 4).getInt();
+                fontFile[subtable] = (byte) 0xC0;
+                fontFile[subtable + 1] = (byte) 0x38;
+            }
+            PDStream broken = new PDStream(new java.io.ByteArrayInputStream(fontFile), COSName.FLATE_DECODE);
+            broken.getCOSObject().setInt(COSName.LENGTH1, fontFile.length);
+            descriptor.setFontFile2(broken);
+            doc.writeTo(baos);
+        }
+        try (PDDocument doc = PDFParser.parse(
+                SeekableSources.inMemorySeekableSourceFrom(baos.toByteArray())))
+        {
+            PDResources resources = doc.getPage(0).getResources();
+            PDType0Font font = (PDType0Font) resources.getFont(resources.getFontNames().iterator().next());
+            assertTrue(font.getDescendantFont().isEmbedded());
+            assertFalse(font.isDamaged());
+            Area actual = new Area(font.getPath(font.readCode(new java.io.ByteArrayInputStream(font.encode("C")))));
+            assertTrue(expected.equals(actual));
+            Assert.assertEquals("Chuck Norris", new PDFTextStripper().getText(doc).trim());
+        }
     }
 }

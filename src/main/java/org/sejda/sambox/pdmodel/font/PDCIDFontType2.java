@@ -135,8 +135,20 @@ public class PDCIDFontType2 extends PDCIDFont
                 }
                 catch (NullPointerException | IOException e) // TTF parser is buggy
                 {
-                    fontIsDamaged = true;
-                    LOG.warn("Could not read embedded OTF for font " + getBaseFont(), e);
+                    // a table that is not needed to draw the glyphs can be the one that fails (e.g. a cmap with a bogus
+                    // subtable, as written by Microsoft Print To PDF), other viewers show these fonts
+                    ttfFont = parseEmbeddedTablesOnDemand(stream);
+                    if (ttfFont != null)
+                    {
+                        LOG.warn("Embedded font " + getBaseFont()
+                                + " has tables that cannot be read, using it without them: "
+                                + e.getMessage());
+                    }
+                    else
+                    {
+                        fontIsDamaged = true;
+                        LOG.warn("Could not read embedded OTF for font " + getBaseFont(), e);
+                    }
                 }
             }
             isEmbedded = ttfFont != null;
@@ -149,7 +161,7 @@ public class PDCIDFontType2 extends PDCIDFont
             }
             ttf = ttfFont;
         }
-        cmap = ttf.getUnicodeCmapLookup(false);
+        cmap = readUnicodeCmapLookup(ttf);
         cid2gid = readCIDToGIDMap();
         if (cid2gid != null)
         {
@@ -161,6 +173,50 @@ public class PDCIDFontType2 extends PDCIDFont
                     gid2cid.put(gid, cid);
                 }
             }
+        }
+    }
+
+    /**
+     * Parses the embedded font reading its tables only when they are asked for, so that a broken table that is not
+     * needed does not make the whole font unusable.
+     * 
+     * @return the font or null if the tables needed to draw its glyphs cannot be read or if it has no TrueType outlines.
+     */
+    private static TrueTypeFont parseEmbeddedTablesOnDemand(PDStream stream)
+    {
+        try
+        {
+            OpenTypeFont otf = new OTFParser(true, true).parse(stream.createInputStream());
+            if (!otf.isPostScript() && otf.getHeader() != null && otf.getMaximumProfile() != null
+                    && otf.getHorizontalHeader() != null && otf.getHorizontalMetrics() != null
+                    && otf.getIndexToLocation() != null && otf.getGlyph() != null)
+            {
+                return otf;
+            }
+        }
+        catch (RuntimeException | IOException e)
+        {
+            LOG.debug("Could not read the embedded font tables on demand", e);
+        }
+        return null;
+    }
+
+    private CmapLookup readUnicodeCmapLookup(TrueTypeFont font) throws IOException
+    {
+        try
+        {
+            return font.getUnicodeCmapLookup(false);
+        }
+        catch (IOException e)
+        {
+            if (isEmbedded)
+            {
+                // the glyphs of an embedded font are found through the CIDToGIDMap
+                LOG.warn("Could not read the cmap of embedded font " + getBaseFont() + ": "
+                        + e.getMessage());
+                return null;
+            }
+            throw e;
         }
     }
 
