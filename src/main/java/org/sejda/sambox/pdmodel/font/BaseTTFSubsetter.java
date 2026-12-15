@@ -74,6 +74,14 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
     private static final Logger LOG = LoggerFactory.getLogger(BaseTTFSubsetter.class);
 
     private static final byte[] PAD_BUF = new byte[] { 0, 0, 0 };
+    /**
+     * Lengths of the OS/2 table versions 0 to 4
+     */
+    private static final int[] OS2_TABLE_LENGTHS = new int[] { 78, 86, 96, 96, 96 };
+    /**
+     * Bits of fsSelection defined in the OS/2 table versions 0 to 3
+     */
+    private static final int FS_SELECTION_BEFORE_VERSION_4 = 0x7F;
 
     private final SeekableSource fontSource;
     private final SortedSet<Integer> glyphIds = new TreeSet<>();
@@ -531,8 +539,8 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                 OS2WindowsMetricsTable os2 = getFont().getOS2Windows();
                 if (nonNull(os2))
                 {
-
-                    writeUint16(out, os2.getVersion());
+                    int version = os2VersionToWrite(os2);
+                    writeUint16(out, version);
                     writeSInt16(out, os2.getAverageCharWidth());
                     writeUint16(out, os2.getWeightClass());
                     writeUint16(out, os2.getWidthClass());
@@ -561,7 +569,7 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
 
                     out.write(os2.getAchVendId().getBytes(StandardCharsets.US_ASCII));
 
-                    writeUint16(out, os2.getFsSelection());
+                    writeUint16(out, fsSelection(os2, version));
                     writeUint16(out, codeToGIDLookup.firstKey());
                     writeUint16(out, codeToGIDLookup.lastKey());
                     writeUint16(out, os2.getTypoAscender());
@@ -569,10 +577,53 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                     writeUint16(out, os2.getTypoLineGap());
                     writeUint16(out, os2.getWinAscent());
                     writeUint16(out, os2.getWinDescent());
+                    if (version >= 1)
+                    {
+                        writeUint32(out, os2.getCodePageRange1());
+                        writeUint32(out, os2.getCodePageRange2());
+                    }
+                    if (version >= 2)
+                    {
+                        writeSInt16(out, (short) os2.getHeight());
+                        writeSInt16(out, (short) os2.getCapHeight());
+                        writeUint16(out, os2.getDefaultChar());
+                        writeUint16(out, os2.getBreakChar());
+                        writeUint16(out, os2.getMaxContext());
+                    }
                 }
             }
             return bos.toByteArray();
         }
+    }
+
+    /**
+     * The OS/2 table is written with the fields of the version of the font table, up to version 4
+     * since the fields of version 5 are not read. A table that is too short for its version, like
+     * the ones written by subsetters that kept the version but wrote only the version 0 fields, is
+     * written with the fields of the highest version it contains.
+     *
+     * @return the version of the OS/2 table to write
+     */
+    private static int os2VersionToWrite(OS2WindowsMetricsTable os2)
+    {
+        int version = Math.min(os2.getVersion(), 4);
+        while (version > 0 && os2.getLength() < OS2_TABLE_LENGTHS[version])
+        {
+            version--;
+        }
+        return version;
+    }
+
+    /**
+     * Bits 7 to 9 of fsSelection were defined in version 4 of the OS/2 table and are reserved in
+     * the previous versions.
+     *
+     * @return the fsSelection of the font for an OS/2 table of the given version
+     */
+    private static int fsSelection(OS2WindowsMetricsTable os2, int version)
+    {
+        int fsSelection = os2.getFsSelection();
+        return version < 4 ? fsSelection & FS_SELECTION_BEFORE_VERSION_4 : fsSelection;
     }
 
     protected byte[] buildCMapTable(boolean symbolic) throws IOException
