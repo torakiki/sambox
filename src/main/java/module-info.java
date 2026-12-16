@@ -55,6 +55,7 @@ module org.sejda.sambox {
     exports org.sejda.sambox.pdmodel.fixup.processor;
     exports org.sejda.sambox.pdmodel.font;
     exports org.sejda.sambox.pdmodel.font.encoding;
+    exports org.sejda.sambox.pdmodel.font.shaping;
     exports org.sejda.sambox.pdmodel.graphics;
     exports org.sejda.sambox.pdmodel.graphics.blend;
     exports org.sejda.sambox.pdmodel.graphics.color;

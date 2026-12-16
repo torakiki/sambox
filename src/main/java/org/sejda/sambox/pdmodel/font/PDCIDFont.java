@@ -389,6 +389,14 @@ public abstract class PDCIDFont implements COSObjectable, PDFontLike, PDVectorFo
      */
     protected abstract byte[] encode(int unicode) throws IOException;
 
+    /**
+     * Encodes the given glyph id for use in a PDF content stream.
+     *
+     * @param glyphId the id of the glyph in the font program
+     * @return array of bytes to show the glyph
+     */
+    public abstract byte[] encodeGlyphId(int glyphId);
+
     final int[] readCIDToGIDMap() throws IOException
     {
         int[] cid2gid = null;

@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.fontbox.cmap.CMap;
@@ -254,6 +255,42 @@ public class PDType0Font extends PDFont implements PDVectorFont
             throw new IllegalStateException("This font was created with subsetting disabled");
         }
         embedder.addToSubset(codePoint);
+    }
+
+    /**
+     * Adds glyphs to the subset by their id. This is for the glyphs that no character maps to,
+     * such as the ligatures and the alternate forms that glyph substitution (GSUB) produces.
+     *
+     * @param glyphIds glyph ids in the font
+     * @throws IllegalArgumentException if one of the ids is not a glyph of the font
+     */
+    public void addGlyphsToSubset(Set<Integer> glyphIds)
+    {
+        if (!willBeSubset())
+        {
+            throw new IllegalStateException("This font was created with subsetting disabled");
+        }
+        embedder.addGlyphIds(glyphIds);
+    }
+
+    /**
+     * Adds to the subset the glyphs that draw a text together, with that text: a cluster, such as
+     * a syllable whose glyphs were substituted and reordered, or a ligature and the characters it
+     * replaced. The text is for the glyphs that no character maps to: what each of them stands
+     * for goes to the /ToUnicode of the font, so that the text they show can be read back. It is
+     * worked out when the font is subset, from all the clusters the glyphs are part of. Does
+     * nothing if the font is embedded in full.
+     *
+     * @param glyphIds glyph ids in the font, in the order they are drawn
+     * @param unicode  the text they draw
+     * @throws IllegalArgumentException if one of the ids is not a glyph of the font
+     */
+    public void addClusterToSubset(List<Integer> glyphIds, String unicode)
+    {
+        if (willBeSubset())
+        {
+            embedder.addCluster(glyphIds, unicode);
+        }
     }
 
     @Override
@@ -641,6 +678,28 @@ public class PDType0Font extends PDFont implements PDVectorFont
     public boolean hasGlyph(int code) throws IOException
     {
         return descendantFont.hasGlyph(code);
+    }
+
+    /**
+     * Returns the encoded value for the given glyph ID.
+     *
+     * @param glyphId the ID of the glyph to be encoded
+     * @return the encoded glyph ID
+     */
+    public byte[] encodeGlyphId(int glyphId)
+    {
+        return descendantFont.encodeGlyphId(glyphId);
+    }
+
+    /**
+     * Returns the CMap lookup table if present.
+     *
+     * @return the cmap of the font program, null if this font was read from a document. When it is
+     * present, the character codes of this font are the glyph ids of the font program.
+     */
+    public CmapLookup getCmapLookup()
+    {
+        return embedder != null ? embedder.cmapLookup : null;
     }
 
 }

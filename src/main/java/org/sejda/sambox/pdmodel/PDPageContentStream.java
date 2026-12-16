@@ -40,6 +40,8 @@ import org.sejda.sambox.output.ContentStreamWriter;
 import org.sejda.sambox.pdmodel.common.PDStream;
 import org.sejda.sambox.pdmodel.documentinterchange.markedcontent.PDPropertyList;
 import org.sejda.sambox.pdmodel.font.PDFont;
+import org.sejda.sambox.pdmodel.font.PDType0Font;
+import org.sejda.sambox.pdmodel.font.shaping.ShapedText;
 import org.sejda.sambox.pdmodel.graphics.PDXObject;
 import org.sejda.sambox.pdmodel.graphics.color.PDColor;
 import org.sejda.sambox.pdmodel.graphics.color.PDColorSpace;
@@ -105,6 +107,7 @@ public final class PDPageContentStream implements Closeable
 
     private boolean inTextMode = false;
     private final Stack<PDFont> fontStack = new Stack<>();
+    private final Stack<Float> fontSizeStack = new Stack<>();
 
     private final Stack<PDColorSpace> nonStrokingColorSpaceStack = new Stack<>();
     private final Stack<PDColorSpace> strokingColorSpaceStack = new Stack<>();
@@ -340,10 +343,12 @@ public final class PDPageContentStream implements Closeable
         if (fontStack.isEmpty())
         {
             fontStack.add(font);
+            fontSizeStack.add(fontSize);
         }
         else
         {
             fontStack.setElementAt(font, fontStack.size() - 1);
+            fontSizeStack.setElementAt(fontSize, fontSizeStack.size() - 1);
         }
 
         if (font.willBeSubset())
@@ -440,6 +445,42 @@ public final class PDPageContentStream implements Closeable
         }
 
         COSString.newInstance(font.encode(text)).accept(writer);
+    }
+
+    /**
+     * Shows text shaped by a {@link org.sejda.sambox.pdmodel.font.shaping.TextShaper} at the
+     * location specified by the current text matrix: glyphs are shown by their id, where the
+     * shaper placed them. This is how text of scripts such as Devanagari is written, see
+     * {@link org.sejda.sambox.pdmodel.font.shaping.ComplexScripts}.
+     * <p>
+     * The current font must be the font the text was shaped with. The text rise is 0 afterwards.
+     *
+     * @param text the shaped text
+     * @throws IOException              If an io exception occurs.
+     * @throws IllegalArgumentException if the current font cannot show glyphs by their id, which
+     *                                  only fonts created for embedding (PDType0Font.load) can,
+     *                                  or if the text has a glyph id that is not a glyph of the
+     *                                  font. Nothing is written then.
+     */
+    public void showShapedText(ShapedText text) throws IOException
+    {
+        if (!inTextMode)
+        {
+            throw new IllegalStateException("Must call beginText() before showShapedText()");
+        }
+
+        if (fontStack.isEmpty())
+        {
+            throw new IllegalStateException("Must call setFont() before showShapedText()");
+        }
+
+        PDFont font = fontStack.peek();
+        if (!(font instanceof PDType0Font))
+        {
+            throw new IllegalArgumentException(
+                    "Shaped text cannot be shown with " + font.getName());
+        }
+        writeBytes(ShapedTextEncoder.encode(text, (PDType0Font) font, fontSizeStack.peek()));
     }
 
     /**
@@ -730,6 +771,7 @@ public final class PDPageContentStream implements Closeable
         if (!fontStack.isEmpty())
         {
             fontStack.push(fontStack.peek());
+            fontSizeStack.push(fontSizeStack.peek());
         }
         if (!strokingColorSpaceStack.isEmpty())
         {
@@ -756,6 +798,7 @@ public final class PDPageContentStream implements Closeable
         if (!fontStack.isEmpty())
         {
             fontStack.pop();
+            fontSizeStack.pop();
         }
         if (!strokingColorSpaceStack.isEmpty())
         {

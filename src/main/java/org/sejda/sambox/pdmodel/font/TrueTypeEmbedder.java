@@ -39,7 +39,6 @@ import org.apache.fontbox.ttf.HorizontalHeaderTable;
 import org.apache.fontbox.ttf.OS2WindowsMetricsTable;
 import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TTFParser;
-import org.apache.fontbox.ttf.TTFSubsetter;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.sejda.commons.util.IOUtils;
 import org.sejda.sambox.cos.COSDictionary;
@@ -62,6 +61,8 @@ abstract class TrueTypeEmbedder implements Subsetter
     protected final CmapLookup cmapLookup;
     private final Set<Integer> subsetCodePoints = new HashSet<>();
     private final boolean embedSubset;
+    private final Set<Integer> allGlyphIds = new HashSet<>();
+    private final int glyphCount;
 
     /**
      * Creates a new TrueType font for embedding.
@@ -70,6 +71,7 @@ abstract class TrueTypeEmbedder implements Subsetter
     {
         this.embedSubset = embedSubset;
         this.ttf = ttf;
+        this.glyphCount = ttf.getNumberOfGlyphs();
         fontDescriptor = createFontDescriptor(ttf);
 
         if (!isEmbeddingPermitted(ttf))
@@ -258,6 +260,28 @@ abstract class TrueTypeEmbedder implements Subsetter
         subsetCodePoints.add(codePoint);
     }
 
+    /**
+     * Adds glyphs to the subset by their id. This is for the glyphs that no character maps to,
+     * such as the ligatures and the alternate forms that glyph substitution (GSUB) produces.
+     *
+     * @param glyphIds glyph ids in the font
+     * @throws IllegalArgumentException if one of the ids is not a glyph of the font: the font
+     *                                  cannot be subset with it
+     */
+    public void addGlyphIds(Set<Integer> glyphIds)
+    {
+        for (Integer glyphId : glyphIds)
+        {
+            if (glyphId == null || glyphId < 0 || glyphId >= glyphCount)
+            {
+                throw new IllegalArgumentException(
+                        "Glyph id " + glyphId + " is not a glyph of the font, which has "
+                                + glyphCount + " glyphs");
+            }
+        }
+        allGlyphIds.addAll(glyphIds);
+    }
+
     @Override
     public void subset() throws IOException
     {
@@ -277,6 +301,10 @@ abstract class TrueTypeEmbedder implements Subsetter
                 Arrays.asList("head", "hhea", "loca", "maxp", "cvt ", "prep", "glyf", "hmtx",
                         "fpgm", "gasp"));
         subsetter.addAll(subsetCodePoints);
+        if (!allGlyphIds.isEmpty())
+        {
+            subsetter.addGlyphIds(allGlyphIds);
+        }
 
         // calculate deterministic tag based on the chosen subset
         Map<Integer, Integer> gidToCid = subsetter.getGIDMap();

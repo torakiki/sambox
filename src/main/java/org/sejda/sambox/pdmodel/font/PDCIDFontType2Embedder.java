@@ -55,6 +55,9 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
     private final COSDictionary dict;
     private final COSDictionary cidFont;
     private final boolean vertical;
+    // the text of the glyphs that no character maps to (ligatures, alternate forms) comes from
+    // the clusters they were shown in
+    private final GlyphClusters glyphClusters = new GlyphClusters();
 
     /**
      * Creates a new TrueType font embedder for the given TTF as a PDCIDFontType2.
@@ -96,6 +99,18 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
     }
 
     /**
+     * Adds to the subset the glyphs that draw a text together, with that text.
+     *
+     * @param glyphIds glyph ids in the font, in the order they are drawn
+     * @param text     the text they draw, which is used for the glyphs that no character maps to
+     */
+    void addCluster(List<Integer> glyphIds, String text)
+    {
+        addGlyphIds(new HashSet<>(glyphIds));
+        glyphClusters.add(glyphIds, text);
+    }
+
+    /**
      * Rebuild a font subset.
      */
     @Override
@@ -130,6 +145,7 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
     private void buildToUnicodeCMap(Map<Integer, Integer> newGIDToOldCID) throws IOException
     {
         ToUnicodeWriter toUniWriter = new ToUnicodeWriter();
+        Map<Integer, String> glyphsToUnicode = glyphClusters.resolve(cmapLookup);
         boolean hasSurrogates = false;
         for (int gid = 1, max = ttf.getMaximumProfile().getNumGlyphs(); gid <= max; gid++)
         {
@@ -159,6 +175,16 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
                     hasSurrogates = true;
                 }
                 toUniWriter.add(cid, new String(new int[] { codePoint }, 0, 1));
+            }
+            else if (glyphsToUnicode.containsKey(cid))
+            {
+                // a glyph shown by its id, eg: a ligature made by glyph substitution
+                String unicode = glyphsToUnicode.get(cid);
+                if (unicode.codePoints().anyMatch(c -> c > 0xFFFF))
+                {
+                    hasSurrogates = true;
+                }
+                toUniWriter.add(cid, unicode);
             }
         }
 

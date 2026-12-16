@@ -408,6 +408,13 @@ public class PDCIDFontType2 extends PDCIDFont
     }
 
     @Override
+    public byte[] encodeGlyphId(int glyphId)
+    {
+        // CID is always 2-bytes (16-bit) for TrueType
+        return new byte[] { (byte) (glyphId >> 8 & 0xff), (byte) (glyphId & 0xff) };
+    }
+
+    @Override
     public byte[] encode(int unicode)
     {
         int cid = -1;
