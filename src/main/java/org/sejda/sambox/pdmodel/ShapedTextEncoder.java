@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,6 +43,12 @@ import org.sejda.sambox.pdmodel.font.shaping.ShapedText;
  * stand for, which goes to its /ToUnicode. Readers that follow /ActualText get the exact text. The others get what /ToUnicode can
  * express, a string per glyph in the order glyphs are drawn: readable, but not always in the
  * order the text was typed.
+ * <p>
+ * Text written right to left (arabic) is written the way PDF writers have always written it, which
+ * is what readers expect: glyphs in the order they are drawn, from left to right, each with the
+ * letter it stands for in /ToUnicode. Readers put the letters back in the order of the text.
+ * /ActualText in the order of the text would be reversed by the readers that do so, so it is only
+ * used around the few clusters whose glyphs cannot each be given a text.
  */
 final class ShapedTextEncoder
 {
@@ -151,6 +158,26 @@ final class ShapedTextEncoder
             current.glyphs.add(glyph);
         }
 
+        if (shaped.isRightToLeft())
+        {
+            writeRightToLeft(clusters, text);
+        }
+        else
+        {
+            writeLeftToRight(clusters, text);
+        }
+
+        // leave the reader where the text ends for the shaper
+        adjust(shaped.getWidth());
+        flush();
+        if (rise != 0)
+        {
+            out.append("0 Ts\n");
+        }
+    }
+
+    private void writeLeftToRight(List<Cluster> clusters, String text) throws IOException
+    {
         // words: clusters up to the next space
         int index = 0;
         while (index < clusters.size())
@@ -198,14 +225,93 @@ final class ShapedTextEncoder
             }
             index = last;
         }
+    }
 
-        // leave the reader where the text ends for the shaper
-        adjust(shaped.getWidth());
-        flush();
-        if (rise != 0)
+    /**
+     * @param clusters in the order they are drawn: the last one of the text comes first
+     */
+    private void writeRightToLeft(List<Cluster> clusters, String text) throws IOException
+    {
+        for (Cluster cluster : clusters)
         {
-            out.append("0 Ts\n");
+            String clusterText = text.substring(cluster.start, cluster.end);
+            boolean actualText = !isSpace(text, cluster) && !mapToUnicodeRightToLeft(cluster,
+                    clusterText);
+            if (isSpace(text, cluster) && !isOneToOne(cluster, clusterText))
+            {
+                mapToUnicode(cluster, clusterText);
+            }
+            if (actualText)
+            {
+                flush();
+                out.append("/Span <</ActualText <").append(hex(utf16(clusterText)))
+                        .append(">>> BDC\n");
+            }
+            show(cluster);
+            if (actualText)
+            {
+                flush();
+                out.append("EMC\n");
+            }
         }
+    }
+
+    /**
+     * Gives each glyph of the cluster its text, for the /ToUnicode of the font: the one glyph of
+     * a letter or of a ligature, or as many glyphs as characters (a letter and its marks), which
+     * are drawn in the reverse order of the text.
+     *
+     * @return false if the glyphs cannot each be given a text, eg: a letter drawn as two glyphs.
+     * The font then makes a guess, and the cluster needs /ActualText
+     */
+    private boolean mapToUnicodeRightToLeft(Cluster cluster, String clusterText)
+    {
+        int[] codePoints = clusterText.codePoints().toArray();
+        int count = cluster.glyphs.size();
+        if (count == 1)
+        {
+            return mapToUnicode(cluster.glyphs.get(0).getGlyphId(), clusterText);
+        }
+        if (count == codePoints.length)
+        {
+            boolean mapped = true;
+            for (int i = 0; i < count; i++)
+            {
+                String character = new String(Character.toChars(codePoints[count - 1 - i]));
+                mapped &= mapToUnicode(cluster.glyphs.get(i).getGlyphId(), character);
+            }
+            return mapped;
+        }
+        // in the order of the text, as the glyphs of the clusters written left to right
+        List<Integer> clusterGlyphIds = new ArrayList<>();
+        for (int i = count - 1; i >= 0; i--)
+        {
+            clusterGlyphIds.add(cluster.glyphs.get(i).getGlyphId());
+        }
+        clusterGlyphs.add(clusterGlyphIds);
+        clusterTexts.add(clusterText);
+        return false;
+    }
+
+    /**
+     * @return true if the /ToUnicode of the font will have this text for the glyph: it is the
+     * glyph of the character, of one of its presentation forms (the form an arabic letter takes
+     * in a word, which readers turn back into the letter), or a glyph no character maps to, whose
+     * text the font takes from here
+     */
+    private boolean mapToUnicode(int glyphId, String glyphText)
+    {
+        List<Integer> codes = cmap.getCharCodes(glyphId);
+        if (codes == null || codes.isEmpty())
+        {
+            clusterGlyphs.add(List.of(glyphId));
+            clusterTexts.add(glyphText);
+            return true;
+        }
+        // the font writes the first one
+        String code = new String(Character.toChars(codes.get(0)));
+        return code.equals(glyphText) || Normalizer.normalize(code, Normalizer.Form.NFKC)
+                .equals(Normalizer.normalize(glyphText, Normalizer.Form.NFKC));
     }
 
     private void show(Cluster cluster) throws IOException
@@ -216,7 +322,8 @@ final class ShapedTextEncoder
             {
                 // the text rise is in text space units, not scaled by the font size
                 flush();
-                rise = glyph.getY();
+                // + 0: shapers can return a negative zero, which would be written as -0
+                rise = glyph.getY() + 0f;
                 out.append(format.format(rise * fontSize / 1000f)).append(" Ts\n");
             }
             adjust(glyph.getX());

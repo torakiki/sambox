@@ -21,8 +21,9 @@ import org.sejda.sambox.pdmodel.font.PDType0Font;
 
 /**
  * Turns text into the glyphs of a font and their positions. This is where the rules of a script
- * are applied: conjuncts, vowel signs that are drawn before their consonant, marks that move.
- * Scripts such as Devanagari cannot be written by mapping each character to its glyph, see
+ * are applied: conjuncts, vowel signs that are drawn before their consonant, marks that move, the
+ * forms arabic letters take when they join. Scripts such as Devanagari and Arabic cannot be
+ * written by mapping each character to its glyph, see
  * {@link ComplexScripts}.
  * <p>
  * The result is written with
@@ -46,4 +47,23 @@ public interface TextShaper
      * @throws IOException if the font cannot be read
      */
     ShapedText shape(String text, PDType0Font font) throws IOException;
+
+    /**
+     * Shapes a run of text of one direction with one font. A line that mixes directions (arabic
+     * with numbers or latin words) is split into such runs by the caller, which also puts them in
+     * the order they are drawn.
+     *
+     * @param text        the text, in logical order: the order it is typed and read in
+     * @param font        a font created to be embedded (PDType0Font.load), whose character codes
+     *                    are glyph ids
+     * @param rightToLeft true for a run written right to left, eg: an arabic word
+     * @return the glyphs, in the order they are drawn from left to right, or null when this shaper
+     * cannot shape this text with this font. A shaper that does not implement this method shapes
+     * nothing written right to left.
+     * @throws IOException if the font cannot be read
+     */
+    default ShapedText shape(String text, PDType0Font font, boolean rightToLeft) throws IOException
+    {
+        return rightToLeft ? null : shape(text, font);
+    }
 }

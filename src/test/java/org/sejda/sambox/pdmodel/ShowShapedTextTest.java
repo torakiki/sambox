@@ -411,8 +411,8 @@ public class ShowShapedTextTest
         assertTrue(ComplexScripts.requiresShaping("த"));
         // latin, cyrillic, chinese
         assertFalse(ComplexScripts.requiresShaping("abc é Ж 中"));
-        // right to left and Thai are handled elsewhere
-        assertFalse(ComplexScripts.requiresShaping("سلام ไทย"));
+        // Thai characters map to their glyphs one to one
+        assertFalse(ComplexScripts.requiresShaping("ไทย"));
         assertFalse(ComplexScripts.requiresShaping(""));
         assertFalse(ComplexScripts.requiresShaping((String) null));
     }
