@@ -79,6 +79,7 @@ class PlainTextFormatter
     private final PDPageContentStream contents;
     private final PlainText textContent;
     private final TextAlign textAlignment;
+    private final FieldTextLayout textLayout;
 
     private float horizontalOffset;
     private float verticalOffset;
@@ -95,6 +96,7 @@ class PlainTextFormatter
         private float width = 0f;
         private PlainText textContent;
         private TextAlign textAlignment = TextAlign.LEFT;
+        private FieldTextLayout textLayout;
 
         // initial offset from where to start the position of the first line
         private float horizontalOffset = 0f;
@@ -135,6 +137,16 @@ class PlainTextFormatter
             return this;
         }
 
+        /**
+         * @param textLayout what lays out the lines with text written right to left or shaped,
+         *                   null to write every line one character after the other
+         */
+        Builder textLayout(FieldTextLayout textLayout)
+        {
+            this.textLayout = textLayout;
+            return this;
+        }
+
         Builder text(PlainText textContent)
         {
             this.textContent = textContent;
@@ -162,6 +174,7 @@ class PlainTextFormatter
         contents = builder.contents;
         textContent = builder.textContent;
         textAlignment = builder.textAlignment;
+        textLayout = builder.textLayout;
         horizontalOffset = builder.horizontalOffset;
         verticalOffset = builder.verticalOffset;
     }
@@ -178,21 +191,27 @@ class PlainTextFormatter
             contents.saveGraphicsState();
             contents.setFont(appearanceStyle.getFont(), appearanceStyle.getFontSize());
 
+            FieldTextWriter writer = new FieldTextWriter(textLayout, appearanceStyle.getFont());
+
             boolean isFirstParagraph = true;
             for (Paragraph paragraph : textContent.getParagraphs())
             {
+                // the lines of a paragraph written right to left all start on the right
+                boolean rightToLeft = writer.isRightToLeft(paragraph.getText());
                 if (wrapLines)
                 {
                     List<Line> lines = paragraph.getLines(appearanceStyle.getFont(),
-                            appearanceStyle.getFontSize(), width);
-                    processLines(lines, isFirstParagraph);
+                            appearanceStyle.getFontSize(), width, writer::getWidth);
+                    processLines(lines, isFirstParagraph, writer, rightToLeft);
                     isFirstParagraph = false;
                 }
                 else
                 {
                     float startOffset = 0f;
 
-                    float lineWidth = appearanceStyle.getFont().getStringWidth(paragraph.getText())
+                    List<FieldTextLayout.Part> parts = writer.layout(paragraph.getText(),
+                            rightToLeft);
+                    float lineWidth = writer.getWidth(paragraph.getText(), parts)
                             * appearanceStyle.getFontSize() / FONTSCALE;
 
                     if (lineWidth < width)
@@ -212,7 +231,8 @@ class PlainTextFormatter
                     }
 
                     contents.newLineAtOffset(horizontalOffset + startOffset, verticalOffset);
-                    contents.showText(paragraph.getText());
+                    writer.show(contents, paragraph.getText(), parts,
+                            appearanceStyle.getFontSize());
                 }
             }
 
@@ -229,7 +249,8 @@ class PlainTextFormatter
      * @param lines the lines to process.
      * @throws IOException if there is an error writing to the stream.
      */
-    private void processLines(List<Line> lines, boolean isFirstParagraph) throws IOException
+    private void processLines(List<Line> lines, boolean isFirstParagraph, FieldTextWriter writer,
+            boolean rightToLeft) throws IOException
     {
         float wordWidth = 0f;
 
@@ -239,6 +260,41 @@ class PlainTextFormatter
 
         for (Line line : lines)
         {
+            // a line with text written right to left or shaped is written as a whole: its words
+            // are not drawn in the order they are typed
+            String laidOutText = textOf(line);
+            List<FieldTextLayout.Part> parts = writer.layout(laidOutText, rightToLeft);
+            if (parts != null)
+            {
+                float lineWidth = writer.getWidth(laidOutText, parts)
+                        * appearanceStyle.getFontSize() / FONTSCALE;
+                switch (textAlignment)
+                {
+                case CENTER:
+                    startOffset = (width - lineWidth) / 2;
+                    break;
+                case RIGHT:
+                    startOffset = width - lineWidth;
+                    break;
+                default:
+                    // justified lines too: the space between words is not stretched
+                    startOffset = 0f;
+                }
+                float offset = -lastPos + startOffset + horizontalOffset;
+                if (lines.indexOf(line) == 0 && isFirstParagraph)
+                {
+                    contents.newLineAtOffset(offset, verticalOffset);
+                }
+                else
+                {
+                    verticalOffset = verticalOffset - appearanceStyle.getLeading();
+                    contents.newLineAtOffset(offset, -appearanceStyle.getLeading());
+                }
+                lastPos += offset;
+                writer.show(contents, laidOutText, parts, appearanceStyle.getFontSize());
+                continue;
+            }
+
             switch (textAlignment)
             {
             case CENTER:
@@ -287,5 +343,24 @@ class PlainTextFormatter
             }
         }
         horizontalOffset = horizontalOffset - lastPos;
+    }
+
+    /**
+     * @return the text of the line, without the whitespace it ends with: in a line written right
+     * to left that would be drawn at its start
+     */
+    private static String textOf(Line line)
+    {
+        StringBuilder text = new StringBuilder();
+        for (Word word : line.getWords())
+        {
+            text.append(word.getText());
+        }
+        int end = text.length();
+        while (end > 0 && Character.isWhitespace(text.charAt(end - 1)))
+        {
+            end--;
+        }
+        return text.substring(0, end);
     }
 }

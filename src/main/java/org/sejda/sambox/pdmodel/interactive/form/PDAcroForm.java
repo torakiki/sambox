@@ -71,6 +71,7 @@ public final class PDAcroForm extends PDDictionaryWrapper
 
     private final PDDocument document;
     private ScriptingHandler scriptingHandler;
+    private FieldTextLayout textLayout;
     private final Map<COSName, SoftReference<PDFont>> directFontCache = new HashMap<>();
 
     /**
@@ -608,6 +609,26 @@ public final class PDAcroForm extends PDDictionaryWrapper
     public void setScriptingHandler(ScriptingHandler scriptingHandler)
     {
         this.scriptingHandler = scriptingHandler;
+    }
+
+    /**
+     * @return what lays out the text of the field appearances that are generated, null if text is
+     * written one character after the other
+     */
+    public FieldTextLayout getTextLayout()
+    {
+        return textLayout;
+    }
+
+    /**
+     * Sets what lays out the text of the field appearances generated from now on: text written
+     * right to left and text that is shaped, see {@link FieldTextLayout}.
+     *
+     * @param textLayout null to write text one character after the other, which is the default
+     */
+    public void setTextLayout(FieldTextLayout textLayout)
+    {
+        this.textLayout = textLayout;
     }
 
     private Matrix resolveTransformationMatrix(PDAnnotation annotation,

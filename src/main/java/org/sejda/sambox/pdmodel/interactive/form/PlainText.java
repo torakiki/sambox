@@ -116,6 +116,15 @@ class PlainText
     }
 
     /**
+     * How wide a piece of text is when written, in thousandths of the font size.
+     */
+    @FunctionalInterface
+    interface TextWidth
+    {
+        float of(String text) throws IOException;
+    }
+
+    /**
      * A block of text to be formatted as a whole.
      * <p>
      * A block of text can contain multiple paragraphs which will be treated individually within the
@@ -152,6 +161,18 @@ class PlainText
          */
         List<Line> getLines(PDFont font, float fontSize, float width) throws IOException
         {
+            return getLines(font, fontSize, width, font::getStringWidth);
+        }
+
+        /**
+         * Break the paragraph into individual lines.
+         *
+         * @param measure how wide a piece of the text is when written, which is not the sum of
+         *                the widths of its characters for text that is shaped
+         */
+        List<Line> getLines(PDFont font, float fontSize, float width, TextWidth measure)
+                throws IOException
+        {
             BreakIterator iterator = BreakIterator.getLineInstance();
             iterator.setText(textContent);
 
@@ -178,7 +199,7 @@ class PlainText
                     continue;
                 }
                 
-                wordWidth = font.getStringWidth(word) * scale;
+                wordWidth = measure.of(word) * scale;
 
                 boolean wordNeedsSplit = false;
                 int splitOffset = end - start;
@@ -189,7 +210,7 @@ class PlainText
                 if (lineWidth >= width && Character.isWhitespace(word.charAt(word.length() - 1)))
                 {
                     whitespaceWidth =
-                            font.getStringWidth(word.substring(word.length() - 1)) * scale;
+                            measure.of(word.substring(word.length() - 1)) * scale;
                     lineWidth = lineWidth - whitespaceWidth;
                 }
 
@@ -198,7 +219,7 @@ class PlainText
                     textLine.setWidth(textLine.calculateWidth(font, fontSize));
                     textLines.add(textLine);
                     textLine = new Line();
-                    lineWidth = font.getStringWidth(word) * scale;
+                    lineWidth = measure.of(word) * scale;
                 }
 
                 if (wordWidth > width && textLine.getWords().isEmpty() && word.length() > 1 && width > 10)
@@ -215,11 +236,11 @@ class PlainText
                             break;
                         }
                         
-                        float substringWidth = font.getStringWidth(substring) * scale;
+                        float substringWidth = measure.of(substring) * scale;
                         if (substringWidth < width)
                         {
                             word = substring;
-                            wordWidth = font.getStringWidth(word) * scale;
+                            wordWidth = measure.of(word) * scale;
                             lineWidth = wordWidth;
                             break;
                         }
