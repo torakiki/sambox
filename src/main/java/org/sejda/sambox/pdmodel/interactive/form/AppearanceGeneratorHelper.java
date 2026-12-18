@@ -802,6 +802,9 @@ public class AppearanceGeneratorHelper
         float ascentAtFontSize = font.getFontDescriptor().getAscent() / FONTSCALE * fontSize;
         float baselineOffset =
                 paddingEdge.getLowerLeftY() + (bbox.getHeight() - ascentAtFontSize) / 2;
+        // not so low that what hangs below the baseline is cut off
+        float descentAtFontSize = Math.abs(font.getFontDescriptor().getDescent()) / FONTSCALE * fontSize;
+        baselineOffset = Math.max(baselineOffset, paddingEdge.getLowerLeftY() + descentAtFontSize);
 
         float prevCharWidth = 0f;
 
@@ -823,7 +826,9 @@ public class AppearanceGeneratorHelper
         for (int i = 0; i < numChars; i++)
         {
             String combString = combValue.substring(i, i + 1);
-            float currCharWidth = font.getStringWidth(combString) / FONTSCALE * fontSize / 2;
+            // the whole width: with half of it a character started a quarter of its width right of
+            // where it is centered, and a wide one reached into the next cell, or out of the field
+            float currCharWidth = font.getStringWidth(combString) / FONTSCALE * fontSize;
 
             xOffset = xOffset + prevCharWidth / 2 - currCharWidth / 2;
 
@@ -1031,6 +1036,19 @@ public class AppearanceGeneratorHelper
         float width = textWriter(font).getWidth(normalizeWhitespace(stripNonPrintableChars(value)))
                 * font.getFontMatrix().getScaleX();
         float widthBasedFontSize = contentRect.getWidth() / width * xScalingFactor;
+        if (shallComb())
+        {
+            // one character per cell: the widest one has to fit in its cell. The width of the
+            // text as a whole says nothing here: it leaves the cells of a short value too large
+            // a size, and so does text that joins its letters, which is narrower than its
+            // letters written apart
+            float widest = widestCombCharacter(font) * font.getFontMatrix().getScaleX();
+            int maxLen = ((PDTextField) field).getMaxLen();
+            if (widest > 0 && maxLen > 0)
+            {
+                widthBasedFontSize = contentRect.getWidth() / maxLen / widest * xScalingFactor;
+            }
+        }
 
         // fit height
         float height = calculateLineHeight(font, font.getFontMatrix().getScaleY());
@@ -1040,6 +1058,21 @@ public class AppearanceGeneratorHelper
         return Math.min(heightBasedFontSize, widthBasedFontSize);
     }
     
+    /**
+     * @return the width of the widest of the characters written in the cells of a comb field
+     */
+    private float widestCombCharacter(PDFont font) throws IOException
+    {
+        int numChars = Math.min(value.length(), ((PDTextField) field).getMaxLen());
+        String combValue = textWriter(font).inVisualOrder(value.substring(0, numChars));
+        float widest = 0;
+        for (int i = 0; i < combValue.length(); i++)
+        {
+            widest = Math.max(widest, font.getStringWidth(combValue.substring(i, i + 1)));
+        }
+        return widest;
+    }
+
     private String stripNonPrintableChars(String s)
     {
         // TODO: add more non printable chars
