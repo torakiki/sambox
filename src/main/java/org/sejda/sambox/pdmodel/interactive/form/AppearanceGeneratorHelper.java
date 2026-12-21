@@ -44,6 +44,7 @@ import org.sejda.sambox.pdmodel.PDPageContentStream;
 import org.sejda.sambox.pdmodel.PDResources;
 import org.sejda.sambox.pdmodel.common.PDRectangle;
 import org.sejda.sambox.pdmodel.font.*;
+import org.sejda.sambox.pdmodel.font.shaping.ComplexScripts;
 import org.sejda.sambox.pdmodel.graphics.color.PDColor;
 import org.sejda.sambox.pdmodel.interactive.action.PDAction;
 import org.sejda.sambox.pdmodel.interactive.action.PDActionJavaScript;
@@ -102,6 +103,13 @@ public class AppearanceGeneratorHelper
      * The default padding applied by Acrobat to the fields bbox.
      */
     private static final float DEFAULT_PADDING = 0.5f;
+
+    /**
+     * The font size Acrobat gives the text of a comb field on Auto, as a part of the width of a
+     * cell. Read from the appearances it writes: 11.91 in cells of 17.0145, 12.709 in cells of
+     * 18.1556.
+     */
+    private static final float COMB_AUTO_FONT_SIZE_RATIO = 0.7f;
 
     /**
      * Constructs a COSAppearance from the given field.
@@ -436,9 +444,41 @@ public class AppearanceGeneratorHelper
                     contents.addRect(clipRect.getLowerLeftX(), clipRect.getLowerLeftY(),
                             clipRect.getWidth(), clipRect.getHeight());
                     contents.closeAndStroke();
+                    if (shallComb())
+                    {
+                        insertCombDividers(contents, bbox, clipRect);
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Draws the lines between the cells of a comb field. Acrobat draws them, in the colour and
+     * the width of the border, for every comb field that has a border: without them a field that
+     * is filled in loses the cells it had, next to fields that still show theirs.
+     *
+     * @param contents the content stream of the appearance, with the border colour and width set
+     * @param bbox     the bbox of the appearance, which the cells divide
+     * @param border   the rectangle the border is drawn on
+     */
+    private void insertCombDividers(PDPageContentStream contents, PDRectangle bbox,
+            PDRectangle border) throws IOException
+    {
+        int maxLen = ((PDTextField) field).getMaxLen();
+        if (maxLen < 2)
+        {
+            return;
+        }
+        // the cells the characters are written in, see insertGeneratedCombAppearance
+        float combWidth = bbox.getWidth() / maxLen;
+        for (int i = 1; i < maxLen; i++)
+        {
+            float x = bbox.getLowerLeftX() + i * combWidth;
+            contents.moveTo(x, border.getLowerLeftY());
+            contents.lineTo(x, border.getUpperRightY());
+        }
+        contents.stroke();
     }
 
     /**
@@ -601,6 +641,23 @@ public class AppearanceGeneratorHelper
         if (recalculateFontSize)
         {
             float newFontSize = calculateFontSize(font, contentRect);
+            if (fontSize == 0 && shallComb() && !isRightToLeftOrShaped(value))
+            {
+                // Auto in a comb field: the size Acrobat gives it, which leaves room around
+                // each character. As large as its cell allows, a character touches the lines
+                // between the cells.
+                // Not for text written right to left or shaped (arabic etc), which keeps the
+                // size at which its widest character fits its cell: the rule that was made
+                // for it, see calculateFontSize.
+                // Not for a size that was set either: that one is only made smaller when a
+                // character does not fit its cell.
+                int maxLen = ((PDTextField) field).getMaxLen();
+                if (maxLen > 0)
+                {
+                    newFontSize = Math.min(newFontSize,
+                            COMB_AUTO_FONT_SIZE_RATIO * bbox.getWidth() / maxLen);
+                }
+            }
             // avoid increasing the font size, if one was already specified
             // newFontSize can be infinite when contentRect width/height or string width are 0
             if (Float.isFinite(newFontSize) && (newFontSize < fontSize || fontSize == 0))
@@ -1041,7 +1098,9 @@ public class AppearanceGeneratorHelper
             // one character per cell: the widest one has to fit in its cell. The width of the
             // text as a whole says nothing here: it leaves the cells of a short value too large
             // a size, and so does text that joins its letters, which is narrower than its
-            // letters written apart
+            // letters written apart.
+            // On Auto, text written left to right is made smaller than this, see
+            // COMB_AUTO_FONT_SIZE_RATIO
             float widest = widestCombCharacter(font) * font.getFontMatrix().getScaleX();
             int maxLen = ((PDTextField) field).getMaxLen();
             if (widest > 0 && maxLen > 0)
@@ -1058,6 +1117,16 @@ public class AppearanceGeneratorHelper
         return Math.min(heightBasedFontSize, widthBasedFontSize);
     }
     
+    /**
+     * @return true if some of the text is written right to left or in a script that is shaped
+     * (arabic, hebrew, devanagari etc): the text a {@link FieldTextLayout} is for
+     */
+    private static boolean isRightToLeftOrShaped(String text)
+    {
+        return text != null && text.codePoints().anyMatch(
+                c -> ComplexScripts.requiresShaping(c) || ComplexScripts.isRightToLeft(c));
+    }
+
     /**
      * @return the width of the widest of the characters written in the cells of a comb field
      */
