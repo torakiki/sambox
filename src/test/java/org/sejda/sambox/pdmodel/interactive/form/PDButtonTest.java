@@ -37,8 +37,11 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.jupiter.api.Assertions;
 import org.sejda.io.SeekableSources;
+import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNull;
+import org.sejda.sambox.cos.COSString;
 import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
 import org.sejda.sambox.pdmodel.PDPage;
@@ -653,6 +656,27 @@ public class PDButtonTest
         }
     }
     
+    @Test
+    public void radioButtonExportValuesWithNullEntry() throws IOException
+    {
+        try (PDDocument document = parseDoc("/org/sejda/sambox/pdmodel/interactive/form/radio-field-export-values-integers.pdf"))
+        {
+            PDAcroForm acroForm = document.getDocumentCatalog().getAcroForm();
+            PDRadioButton field = (PDRadioButton) acroForm.getField("radio_group_test");
+
+            // seen in a form saved by Word: /Opt [(0) (Yes) null]
+            field.getCOSObject().setItem(COSName.OPT,
+                    new COSArray(COSString.parseLiteral("0"), COSNull.NULL));
+
+            assertEquals(Arrays.asList("0", ""), field.getExportValues());
+
+            field.setIgnoreExportOptions(true);
+
+            field.setValue("2");
+            assertFieldV_widgetAS(field, "2", "Off", "2");
+        }
+    }
+
     @Test
     public void multipleCheckboxesSameName() throws IOException {
         try (PDDocument document = parseDoc("/org/sejda/sambox/pdmodel/interactive/form/multiple-checkboxes-same-name.pdf"))

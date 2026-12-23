@@ -321,6 +321,9 @@ public class COSArrayList<E> implements List<E>
 
     /**
      * This will take an array of COSString and return a COSArrayList of java.lang.String values.
+     * <p>
+     * An entry that is not a string (null or another type, in malformed documents) gives an empty
+     * string, so the list keeps the size and the positions of the array.
      *
      * @param stringArray The existing name Array.
      *
@@ -334,7 +337,9 @@ public class COSArrayList<E> implements List<E>
             List<String> string = new ArrayList<>();
             for (int i = 0; i < stringArray.size(); i++)
             {
-                string.add(((COSString) stringArray.getObject(i)).getString());
+                // eg: radio buttons of a form saved by Word, /Opt [(0) (Yes) null]
+                COSBase item = stringArray.getObject(i);
+                string.add(item instanceof COSString cosString ? cosString.getString() : "");
             }
             retval = new COSArrayList<>(string, stringArray);
         }
