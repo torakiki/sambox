@@ -33,10 +33,16 @@ import org.sejda.sambox.pdmodel.font.PDFont;
 import org.sejda.sambox.pdmodel.font.PDType1Font;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotation;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAppearanceDictionary;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAppearanceStream;
+import org.sejda.sambox.rendering.PDFRenderer;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -438,6 +444,61 @@ public class PDAcroFormTest
                 testPdf.getDocumentCatalog().getAcroForm();
             }
         }
+    }
+
+    /**
+     * The invisible flag is for annotation types a viewer does not know. A widget that has it is
+     * displayed, also by PageDrawer, and flatten draws it. A hidden widget is not displayed and not
+     * drawn.
+     */
+    @Test
+    public void testFlattenDrawsWidgetWithInvisibleFlag() throws IOException
+    {
+        int red = 0xFF0000, white = 0xFFFFFF;
+        PDPage page = new PDPage(new PDRectangle(200, 200));
+        document.addPage(page);
+        // 60 x 40 at 20 from the left, their middle 60 and 160 from the top of the page
+        redWidget("invisible", page, new PDRectangle(20, 120, 60, 40)).setInvisible(true);
+        redWidget("hidden", page, new PDRectangle(20, 20, 60, 40)).setHidden(true);
+
+        BufferedImage before = new PDFRenderer(document).renderImage(0);
+        assertEquals(red, before.getRGB(50, 60) & 0xFFFFFF);
+        assertEquals(white, before.getRGB(50, 160) & 0xFFFFFF);
+
+        form.flatten();
+
+        assertTrue(page.getAnnotations().isEmpty());
+        assertTrue(form.getFields().isEmpty());
+        BufferedImage after = new PDFRenderer(document).renderImage(0);
+        assertEquals(red, after.getRGB(50, 60) & 0xFFFFFF);
+        assertEquals(white, after.getRGB(50, 160) & 0xFFFFFF);
+    }
+
+    private PDAnnotationWidget redWidget(String name, PDPage page, PDRectangle rect)
+            throws IOException
+    {
+        PDTextField field = new PDTextField(form);
+        field.setPartialName(name);
+        form.addFields(Arrays.asList(field));
+
+        PDAppearanceStream stream = new PDAppearanceStream();
+        stream.setBBox(new PDRectangle(rect.getWidth(), rect.getHeight()));
+        stream.setResources(new PDResources());
+        try (OutputStream out = stream.getCOSObject().createUnfilteredStream())
+        {
+            out.write(("1 0 0 rg 0 0 " + rect.getWidth() + " " + rect.getHeight()
+                    + " re f").getBytes(StandardCharsets.US_ASCII));
+        }
+        PDAppearanceDictionary appearance = new PDAppearanceDictionary();
+        appearance.setNormalAppearance(stream);
+
+        PDAnnotationWidget widget = field.getWidgets().get(0);
+        widget.setRectangle(rect);
+        widget.setPage(page);
+        widget.setPrinted(true);
+        widget.setAppearance(appearance);
+        page.getAnnotations().add(widget);
+        return widget;
     }
 
     @After

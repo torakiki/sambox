@@ -32,6 +32,7 @@ import org.sejda.sambox.pdmodel.common.PDRectangle;
 import org.sejda.sambox.pdmodel.font.PDFont;
 import org.sejda.sambox.pdmodel.graphics.form.PDFormXObject;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotation;
+import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationUnknown;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAnnotationWidget;
 import org.sejda.sambox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.sejda.sambox.util.Matrix;
@@ -235,7 +236,15 @@ public final class PDAcroForm extends PDDictionaryWrapper
 
     private boolean isVisibleAnnotation(PDAnnotation annotation, PDPage page)
     {
-        if (annotation.isInvisible() || annotation.isHidden())
+        if (annotation.isHidden())
+        {
+            return false;
+        }
+        // "If set, do not display the annotation if it does not belong to one of the standard
+        // annotation types and no annotation handler is available": a widget is one of the standard
+        // types and is displayed with the flag, as PageDrawer does. Left out here, it was removed
+        // from the page with the form and what it covered was shown.
+        if (annotation.isInvisible() && annotation instanceof PDAnnotationUnknown)
         {
             return false;
         }
