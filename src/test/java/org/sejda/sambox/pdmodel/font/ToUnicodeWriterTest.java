@@ -17,19 +17,178 @@ package org.sejda.sambox.pdmodel.font;
  * limitations under the License.
  */
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.Map;
 
+import org.apache.fontbox.cmap.CMap;
+import org.apache.fontbox.cmap.CMapParser;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class ToUnicodeWriterTest
 {
+    @Test
+    @DisplayName("One byte codes are written with a one byte codespace, as a simple font requires")
+    public void oneByteCodes() throws IOException
+    {
+        var victim = new ToUnicodeWriter(1);
+        victim.add(0x41, "A");
+        victim.add(0x42, "B");
+        victim.add(0xD6, "\u221A");
+        victim.add(0xFF, "ff");
+
+        var baos = new ByteArrayOutputStream();
+        victim.writeTo(baos);
+        var output = baos.toString(StandardCharsets.ISO_8859_1);
+
+        assertTrue(output.contains("1 begincodespacerange\n<00> <FF>\nendcodespacerange"));
+        assertTrue(output.contains("3 beginbfrange"));
+        assertTrue(output.contains("<41> <42> <0041>"));
+        assertTrue(output.contains("<D6> <D6> <221A>"));
+        assertTrue(output.contains("<FF> <FF> <00660066>"));
+    }
+
+    @Test
+    @DisplayName("One byte codes are found when the CMap is read back")
+    public void oneByteCodesReadBack() throws IOException
+    {
+        var victim = new ToUnicodeWriter(1);
+        victim.add(0x00, "A");
+        victim.add(0x41, "B");
+        victim.add(0xFF, "\u221A");
+
+        var cmap = readBack(victim);
+
+        assertTrue(cmap.hasUnicodeMappings());
+        assertEquals("A", cmap.toUnicode(0x00));
+        assertEquals("B", cmap.toUnicode(0x41));
+        assertEquals("\u221A", cmap.toUnicode(0xFF));
+    }
+
+    @Test
+    @DisplayName("One byte codes: a text of more characters following the previous code and character is not made part of a range")
+    public void oneByteCodesTextOfMoreCharactersAfterSequentialCharacter() throws IOException
+    {
+        assertTextOfMoreCharactersKept(new ToUnicodeWriter(1));
+    }
+
+    @Test
+    @DisplayName("Two bytes codes: a text of more characters following the previous code and character is not made part of a range")
+    public void twoBytesCodesTextOfMoreCharactersAfterSequentialCharacter() throws IOException
+    {
+        assertTextOfMoreCharactersKept(new ToUnicodeWriter(2));
+    }
+
+    private void assertTextOfMoreCharactersKept(ToUnicodeWriter victim) throws IOException
+    {
+        var supplementary = new String(new int[] { 0x2F884 }, 0, 1);
+        var nextSupplementary = new String(new int[] { 0x2F885 }, 0, 1);
+        victim.add(0x41, "e");
+        victim.add(0x42, "fi");
+        victim.add(0x43, supplementary);
+        victim.add(0x44, nextSupplementary);
+
+        var cmap = readBack(victim);
+
+        assertEquals("e", cmap.toUnicode(0x41));
+        assertEquals("fi", cmap.toUnicode(0x42));
+        assertEquals(supplementary, cmap.toUnicode(0x43));
+        assertEquals(nextSupplementary, cmap.toUnicode(0x44));
+    }
+
+    private CMap readBack(ToUnicodeWriter writer) throws IOException
+    {
+        var baos = new ByteArrayOutputStream();
+        writer.writeTo(baos);
+        return new CMapParser().parse(new ByteArrayInputStream(baos.toByteArray()));
+    }
+
+    @Test
+    @DisplayName("Two bytes codes are written with a two bytes codespace")
+    public void twoBytesCodes() throws IOException
+    {
+        var victim = new ToUnicodeWriter();
+        victim.add(0x41, "A");
+        victim.add(0xFFFF, "B");
+
+        var baos = new ByteArrayOutputStream();
+        victim.writeTo(baos);
+        var output = baos.toString(StandardCharsets.ISO_8859_1);
+
+        assertTrue(output.contains("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange"));
+        assertTrue(output.contains("<0041> <0041> <0041>"));
+        assertTrue(output.contains("<FFFF> <FFFF> <0042>"));
+    }
+
+    @Test
+    @DisplayName("A code that doesn't fit the code length is rejected")
+    public void codeOverTheCodeLength()
+    {
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter(1).add(0x100, "A"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ToUnicodeWriter(2).add(0x10000, "A"));
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter(1).add(-1, "A"));
+    }
+
+    @Test
+    @DisplayName("A text that cannot be written as a destination string is rejected")
+    public void invalidText()
+    {
+        var victim = new ToUnicodeWriter();
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, null));
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, ""));
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, "\uD87E"),
+                "lone high surrogate");
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, "\uDC74"),
+                "lone low surrogate");
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, "\uDC74\uD87E"),
+                "reversed surrogate pair");
+        assertThrows(IllegalArgumentException.class, () -> victim.add(0x41, "a".repeat(257)),
+                "over 512 bytes");
+        victim.add(0x41, "a".repeat(256));
+    }
+
+    @Test
+    @DisplayName("Only one and two bytes code lengths are accepted")
+    public void invalidCodeLength()
+    {
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter(0));
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter(3));
+    }
+
+    @Test
+    @DisplayName("The writing mode is written as an integer")
+    public void verticalWritingMode() throws IOException
+    {
+        var victim = new ToUnicodeWriter();
+        victim.setWMode(1);
+        victim.add(0x41, "A");
+
+        var baos = new ByteArrayOutputStream();
+        victim.writeTo(baos);
+
+        assertTrue(baos.toString(StandardCharsets.ISO_8859_1).contains("/WMode 1 def"));
+        assertEquals(1,
+                new CMapParser().parse(new ByteArrayInputStream(baos.toByteArray())).getWMode());
+    }
+
+    @Test
+    @DisplayName("Only the horizontal and vertical writing modes are accepted")
+    public void invalidWritingMode()
+    {
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter().setWMode(2));
+        assertThrows(IllegalArgumentException.class, () -> new ToUnicodeWriter().setWMode(-1));
+    }
+
     @Test
     public void testCMapLigatures() throws IOException
     {
@@ -217,5 +376,6 @@ class ToUnicodeWriterTest
 
         // Denied (ligatures)
         assertFalse(ToUnicodeWriter.allowDestinationRange("ff", "fi"));
+        assertFalse(ToUnicodeWriter.allowDestinationRange("e", "fi"));
     }
 }

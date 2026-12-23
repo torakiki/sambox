@@ -17,12 +17,15 @@
 
 package org.sejda.sambox.pdmodel.font;
 
+import static java.util.Optional.ofNullable;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -131,6 +134,17 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
         buildCIDSet(cidToGid);
     }
 
+    /**
+     * @return the first code point of the glyph, even for ambiguous mappings, leaving out the
+     * surrogates that a malformed cmap can have and that are not Unicode text
+     */
+    private Optional<Integer> firstCodePoint(List<Integer> codes)
+    {
+        return ofNullable(codes).stream().flatMap(List::stream)
+                .filter(code -> code < Character.MIN_SURROGATE || code > Character.MAX_SURROGATE)
+                .findFirst();
+    }
+
     private void buildToUnicodeCMap(Map<Integer, Integer> newGIDToOldCID) throws IOException
     {
         ToUnicodeWriter toUniWriter = new ToUnicodeWriter();
@@ -153,16 +167,14 @@ final class PDCIDFontType2Embedder extends TrueTypeEmbedder
             }
 
             // skip composite glyph components that have no code point
-            List<Integer> codes = cmapLookup.getCharCodes(cid); // old GID -> Unicode
-            if (codes != null)
+            var codePoint = firstCodePoint(cmapLookup.getCharCodes(cid)); // old GID -> Unicode
+            if (codePoint.isPresent())
             {
-                // use the first entry even for ambiguous mappings
-                int codePoint = codes.get(0);
-                if (codePoint > 0xFFFF)
+                if (codePoint.get() > 0xFFFF)
                 {
                     hasSurrogates = true;
                 }
-                toUniWriter.add(cid, new String(new int[] { codePoint }, 0, 1));
+                toUniWriter.add(cid, Character.toString(codePoint.get()));
             }
         }
 

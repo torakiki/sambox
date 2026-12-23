@@ -20,19 +20,30 @@
 package org.sejda.sambox.pdmodel.font;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 import java.io.IOException;
+import java.util.List;
 
+import org.apache.fontbox.cmap.CMapParser;
+import org.apache.fontbox.ttf.CmapLookup;
+import org.apache.fontbox.ttf.TTFParser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSStream;
+import org.sejda.sambox.pdmodel.PDDocument;
 
 class PDType0FontTest
 {
+    private static final String LIBERATION_SANS = "/org/sejda/sambox/resources/ttf/LiberationSans-Regular.ttf";
+    private static final int SURROGATE = 0xD800;
+
     // what a document gets with /#2FMETA-INF#2FNOTICE
     private static final COSName FORGED_NAME = COSName.getPDFName("/META-INF/NOTICE");
 
@@ -52,6 +63,49 @@ class PDType0FontTest
         var font = type0Font(COSName.IDENTITY_H);
         font.setItem(COSName.TO_UNICODE, FORGED_NAME);
         assertEquals("LiberationSans", new PDType0Font(font).getName());
+    }
+
+    @Test
+    @DisplayName("A TrueType font whose cmap gives a surrogate for a glyph is loaded and the surrogate is not written to the ToUnicode CMap")
+    void surrogateInTheCmap() throws IOException
+    {
+        try (var document = new PDDocument(); var ttf = spy(
+                new TTFParser().parse(PDType0FontTest.class.getResourceAsStream(LIBERATION_SANS))))
+        {
+            var cmap = ttf.getUnicodeCmapLookup();
+            var surrogateThenOmega = cmap.getGlyphId(0x03A9);
+            var onlySurrogate = cmap.getGlyphId(0x0391);
+            var untouched = cmap.getGlyphId('A');
+            doReturn(new CmapLookup()
+            {
+                @Override
+                public int getGlyphId(int codePoint)
+                {
+                    return cmap.getGlyphId(codePoint);
+                }
+
+                @Override
+                public List<Integer> getCharCodes(int gid)
+                {
+                    if (gid == surrogateThenOmega)
+                    {
+                        return List.of(SURROGATE, 0x03A9);
+                    }
+                    return gid == onlySurrogate ? List.of(SURROGATE) : cmap.getCharCodes(gid);
+                }
+            }).when(ttf).getUnicodeCmapLookup();
+
+            var font = PDType0Font.load(document, ttf, false);
+
+            try (var toUnicodeStream = font.getCOSObject()
+                    .getDictionaryObject(COSName.TO_UNICODE, COSStream.class).getUnfilteredStream())
+            {
+                var toUnicode = new CMapParser().parse(toUnicodeStream);
+                assertEquals("\u03A9", toUnicode.toUnicode(surrogateThenOmega));
+                assertNull(toUnicode.toUnicode(onlySurrogate));
+                assertEquals("A", toUnicode.toUnicode(untouched));
+            }
+        }
     }
 
     /**

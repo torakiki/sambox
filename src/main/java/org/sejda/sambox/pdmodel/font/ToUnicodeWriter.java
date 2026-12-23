@@ -17,12 +17,16 @@
 
 package org.sejda.sambox.pdmodel.font;
 
+import static org.sejda.commons.util.RequireUtils.requireArg;
+
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -34,9 +38,14 @@ import org.sejda.sambox.util.Hex;
  *
  * @author John Hewson
  */
-final class ToUnicodeWriter
+public final class ToUnicodeWriter
 {
+    private static final HexFormat HEX = HexFormat.of().withUpperCase();
+    private static final int MAX_TEXT_LENGTH = 256;
+
     private final Map<Integer, String> cidToUnicode = new TreeMap<>();
+    private final CharsetEncoder utf16Encoder = StandardCharsets.UTF_16BE.newEncoder();
+    private final int codeLength;
     private int wMode;
 
     /**
@@ -45,10 +54,23 @@ final class ToUnicodeWriter
     static final int MAX_ENTRIES_PER_OPERATOR = 100;
 
     /**
-     * Creates a new ToUnicode CMap writer.
+     * Creates a new ToUnicode CMap writer for two bytes codes.
      */
-    ToUnicodeWriter()
+    public ToUnicodeWriter()
     {
+        this(2);
+    }
+
+    /**
+     * Creates a new ToUnicode CMap writer.
+     *
+     * @param codeLength the length in bytes of the character codes: 1 for a simple font, whose codespace shall be one byte long, 2 for a composite font with
+     *                   two bytes codes
+     */
+    public ToUnicodeWriter(int codeLength)
+    {
+        requireArg(codeLength == 1 || codeLength == 2, "Code length must be 1 or 2");
+        this.codeLength = codeLength;
         this.wMode = 0;
     }
 
@@ -59,28 +81,24 @@ final class ToUnicodeWriter
      */
     public void setWMode(int wMode)
     {
+        requireArg(wMode == 0 || wMode == 1, "Writing mode must be 0 or 1");
         this.wMode = wMode;
     }
 
     /**
-     * Adds the given CID to Unicode mapping.
+     * Adds the given character code to Unicode mapping.
      *
-     * @param cid CID
-     * @param text Unicode text, up to 512 bytes.
+     * @param code source character code from the PDF text, that fits the code length. For Identity-H and Identity-V this equals the CID
+     * @param text Unicode text, well-formed and up to 512 bytes in UTF-16BE.
      */
-    public void add(int cid, String text)
+    public void add(int code, String text)
     {
-        if (cid < 0 || cid > 0xFFFF)
-        {
-            throw new IllegalArgumentException("CID is not valid");
-        }
+        requireArg(code >= 0 && code <= maxCode(), "Character code is not valid");
+        requireArg(text != null && !text.isEmpty(), "Text is null or empty");
+        requireArg(text.length() <= MAX_TEXT_LENGTH, "Text is longer than 512 bytes");
+        requireArg(utf16Encoder.canEncode(text), "Text is not well-formed UTF-16");
 
-        if (text == null || text.isEmpty())
-        {
-            throw new IllegalArgumentException("Text is null or empty");
-        }
-
-        cidToUnicode.put(cid, text);
+        cidToUnicode.put(code, text);
     }
 
     /**
@@ -109,12 +127,11 @@ final class ToUnicodeWriter
 
         if (wMode != 0)
         {
-            writeLine(writer, "/WMode /" + wMode + " def");
+            writeLine(writer, "/WMode " + wMode + " def");
         }
 
-        // ToUnicode always uses 16-bit CIDs
         writeLine(writer, "1 begincodespacerange");
-        writeLine(writer, "<0000> <FFFF>");
+        writeLine(writer, "<" + toHex(0) + "> <" + toHex(maxCode()) + ">");
         writeLine(writer, "endcodespacerange\n");
 
         // CID -> Unicode mappings, we use ranges to generate a smaller CMap
@@ -152,11 +169,11 @@ final class ToUnicodeWriter
             {
                 int index = batch * MAX_ENTRIES_PER_OPERATOR + j;
                 writer.write('<');
-                writer.write(Hex.getChars(srcFrom.get(index).shortValue()));
+                writer.write(toHex(srcFrom.get(index)));
                 writer.write("> ");
 
                 writer.write('<');
-                writer.write(Hex.getChars(srcTo.get(index).shortValue()));
+                writer.write(toHex(srcTo.get(index)));
                 writer.write("> ");
 
                 writer.write('<');
@@ -173,6 +190,16 @@ final class ToUnicodeWriter
         writeLine(writer, "end");
 
         writer.flush();
+    }
+
+    private int maxCode()
+    {
+        return (1 << (8 * codeLength)) - 1;
+    }
+
+    private String toHex(int code)
+    {
+        return HEX.toHexDigits(code, 2 * codeLength);
     }
 
     private void writeLine(BufferedWriter writer, String text) throws IOException
@@ -209,7 +236,7 @@ final class ToUnicodeWriter
         return prevH == nextH && prevL < nextL;
     }
 
-    // allowDestinationRange returns true if the code points represented by the strings are sequential and differ
+    // allowDestinationRange returns true if the strings are single code points that are sequential and differ
     // only in the low-order byte.
     static boolean allowDestinationRange(String prev, String next)
     {
@@ -222,7 +249,8 @@ final class ToUnicodeWriter
 
         // Allow the new destination string if:
         // 1. It is sequential with the previous one and differs only in the low-order byte
-        // 2. The previous string does not contain any UTF-16 surrogates
-        return allowCodeRange(prevCode, nextCode) && prev.codePointCount(0, prev.length()) == 1;
+        // 2. Both strings are a single code point: a range increments the last byte of its first destination, it cannot give a longer text
+        return allowCodeRange(prevCode, nextCode) && prev.codePointCount(0, prev.length()) == 1
+                && next.codePointCount(0, next.length()) == 1;
     }
 }
