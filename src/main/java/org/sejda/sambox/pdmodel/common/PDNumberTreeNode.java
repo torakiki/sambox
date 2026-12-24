@@ -21,11 +21,14 @@ import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.toCollection;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
@@ -98,6 +101,31 @@ public class PDNumberTreeNode implements COSObjectable
             }
         }
         return new ArrayList<>();
+    }
+
+    /**
+     * @return this node and its descendants, each node before its kids and the kids in their order,
+     * so that the leaves come in the order of their keys. Each node is returned once, even in a
+     * malformed tree where a node is among its own descendants, and the tree is not visited
+     * recursively so its depth is not limited by the stack. The whole tree is visited when this
+     * method is called.
+     */
+    public Stream<PDNumberTreeNode> nodes()
+    {
+        var nodes = new ArrayList<PDNumberTreeNode>();
+        var visited = Collections.newSetFromMap(new IdentityHashMap<COSDictionary, Boolean>());
+        var toVisit = new ArrayDeque<PDNumberTreeNode>();
+        toVisit.push(this);
+        while (!toVisit.isEmpty())
+        {
+            var current = toVisit.pop();
+            if (visited.add(current.getCOSObject()))
+            {
+                nodes.add(current);
+                current.getKids().reversed().forEach(toVisit::push);
+            }
+        }
+        return nodes.stream();
     }
 
     /**

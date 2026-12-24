@@ -1,12 +1,16 @@
 package org.sejda.sambox.pdmodel.common;
 
+import java.io.IOException;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.sejda.io.SeekableSources;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
+import org.sejda.sambox.cos.COSInteger;
+import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.input.PDFParser;
 import org.sejda.sambox.pdmodel.PDDocument;
-
-import java.io.IOException;
 
 /*
  * Copyright 2022 Sober Lemur S.r.l.
@@ -37,5 +41,33 @@ class PDPageLabelsTest
         {
             Assertions.assertNotNull(doc.getDocumentCatalog().getPageLabels());
         }
+    }
+
+    @Test
+    void labelsOfATreeWithANodeAmongItsOwnKids() throws IOException
+    {
+        var leaf = COSDictionary.of(COSName.NUMS,
+                new COSArray(COSInteger.get(3), new PDPageLabelRange().getCOSObject()));
+        var root = new COSDictionary();
+        root.setItem(COSName.KIDS, new COSArray(root, leaf));
+
+        var labels = new PDPageLabels(root);
+
+        Assertions.assertEquals(1, labels.getPageRangeCount());
+        Assertions.assertNotNull(labels.getPageLabelRange(3));
+    }
+
+    @Test
+    void numbersOfANodeWithKidsAreNotRead() throws IOException
+    {
+        var leaf = COSDictionary.of(COSName.NUMS,
+                new COSArray(COSInteger.get(3), new PDPageLabelRange().getCOSObject()));
+        var root = COSDictionary.of(COSName.NUMS, new COSArray(COSInteger.ZERO, COSName.P));
+        root.setItem(COSName.KIDS, new COSArray(leaf));
+
+        var labels = new PDPageLabels(root);
+
+        Assertions.assertEquals(1, labels.getPageRangeCount());
+        Assertions.assertNotNull(labels.getPageLabelRange(3));
     }
 }

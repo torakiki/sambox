@@ -20,14 +20,18 @@ import static java.util.Objects.nonNull;
 import static java.util.Optional.ofNullable;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Spliterator;
 import java.util.Spliterators;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
+import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSStream;
 import org.sejda.sambox.pdmodel.PDStructureElementNameTreeNode;
 import org.sejda.sambox.pdmodel.common.PDNameTreeNode;
 import org.sejda.sambox.pdmodel.common.PDNumberTreeNode;
@@ -159,6 +163,51 @@ public class PDStructureTreeRoot extends PDAbstractStructureNode
         return StreamSupport.stream(
                 Spliterators.spliteratorUnknownSize(new PDStructureTreeIterator(this),
                         Spliterator.ORDERED | Spliterator.NONNULL), false);
+    }
+
+    /**
+     * @return the structure elements that the parent tree references, each one once. A malformed
+     * file can have here elements that are not among the kids of any other element, so that
+     * {@link #stream()} doesn't find them. The values of the parent tree that are not a structure
+     * element or an array of them are skipped, where a structure element is a dictionary with Type
+     * StructElem or with no Type and the required S.
+     */
+    public Stream<PDStructureElement> parentTreeElements()
+    {
+        return ofNullable(getParentTree()).stream().flatMap(PDNumberTreeNode::nodes)
+                .map(node -> node.getCOSObject().getDictionaryObject(COSName.NUMS, COSArray.class))
+                .filter(Objects::nonNull).flatMap(this::parentTreeValues)
+                .flatMap(this::structureElementsIn).distinct().map(PDStructureElement::new);
+    }
+
+    /**
+     * @return the values in the numbers of a node of the parent tree, where keys and values
+     * alternate
+     */
+    private Stream<COSBase> parentTreeValues(COSArray numbers)
+    {
+        return IntStream.iterate(1, i -> i < numbers.size(), i -> i + 2)
+                .mapToObj(numbers::getObject);
+    }
+
+    /**
+     * @return the structure elements in a value of the parent tree, which is a structure element or
+     * an array of them
+     */
+    private Stream<COSDictionary> structureElementsIn(COSBase value)
+    {
+        Stream<COSBase> items = value instanceof COSArray array ? array.stream()
+                .filter(Objects::nonNull).map(COSBase::getCOSObject) : Stream.of(value);
+        return items.filter(COSDictionary.class::isInstance).map(COSDictionary.class::cast)
+                .filter(this::isStructureElement);
+    }
+
+    private boolean isStructureElement(COSDictionary dictionary)
+    {
+        var type = dictionary.getNameAsString(COSName.TYPE);
+        var untyped = type == null && nonNull(dictionary.getCOSName(COSName.S));
+        return !(dictionary instanceof COSStream) && (PDStructureElement.TYPE.equals(type)
+                || untyped);
     }
 
     @Override

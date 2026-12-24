@@ -29,7 +29,10 @@ import java.util.TreeMap;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.sejda.sambox.cos.COSArray;
+import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSInteger;
+import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSObjectable;
 
 /**
@@ -136,6 +139,37 @@ public class PDNumberTreeNodeTest
         kids1.add(this.node2);
         kids1.add(this.node4);
         this.node1.setKids(kids1);
+    }
+
+    @Test
+    public void nodesReturnsEachNodeBeforeItsKidsAndTheKidsInTheirOrder()
+    {
+        assertEquals(List.of(node1.getCOSObject(), node2.getCOSObject(), node5.getCOSObject(),
+                        node4.getCOSObject(), node24.getCOSObject()),
+                node1.nodes().map(PDNumberTreeNode::getCOSObject).toList());
+    }
+
+    @Test
+    public void nodesReturnsOnceANodeAmongItsOwnDescendants()
+    {
+        node5.getCOSObject().setItem(COSName.KIDS, new COSArray(node1.getCOSObject()));
+
+        assertEquals(5, node1.nodes().count());
+    }
+
+    @Test
+    public void nodesDepthIsNotLimitedByTheStack()
+    {
+        var root = new COSDictionary();
+        var parent = root;
+        for (int i = 0; i < 100_000; i++)
+        {
+            var kid = new COSDictionary();
+            parent.setItem(COSName.KIDS, new COSArray(kid));
+            parent = kid;
+        }
+
+        assertEquals(100_001, new PDNumberTreeNode(root, PDTest.class).nodes().count());
     }
 
     @Test

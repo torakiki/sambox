@@ -82,19 +82,13 @@ public class PDPageLabels implements COSObjectable
         }
     }
 
-    private void findLabels(PDNumberTreeNode node) throws IOException
+    private void findLabels(PDNumberTreeNode root) throws IOException
     {
-        List<PDNumberTreeNode> kids = node.getKids();
-        if (!kids.isEmpty())
+        List<PDNumberTreeNode> leaves = root.nodes().filter(node -> node.getKids().isEmpty())
+                .toList();
+        for (PDNumberTreeNode leaf : leaves)
         {
-            for (PDNumberTreeNode kid : kids)
-            {
-                findLabels(kid);
-            }
-        }
-        else
-        {
-            Map<Integer, COSObjectable> numbers = node.getNumbers();
+            Map<Integer, COSObjectable> numbers = leaf.getNumbers();
             if (numbers != null)
             {
                 for (Entry<Integer, COSObjectable> i : numbers.entrySet())
