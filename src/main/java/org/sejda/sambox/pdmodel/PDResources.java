@@ -45,6 +45,8 @@ import org.sejda.sambox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
 import org.sejda.sambox.pdmodel.graphics.pattern.PDAbstractPattern;
 import org.sejda.sambox.pdmodel.graphics.shading.PDShading;
 import org.sejda.sambox.pdmodel.graphics.state.PDExtendedGraphicsState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * A set of resources available at the page/pages/stream level.
@@ -54,6 +56,8 @@ import org.sejda.sambox.pdmodel.graphics.state.PDExtendedGraphicsState;
  */
 public final class PDResources implements COSObjectable
 {
+    private static final Logger LOG = LoggerFactory.getLogger(PDResources.class);
+
     private final COSDictionary resources;
     private final ResourceCache cache;
 
@@ -384,7 +388,7 @@ public final class PDResources implements COSObjectable
     {
         // get the instance
         return Optional.ofNullable(get(COSName.XOBJECT, name)).map(COSBase::getCOSObject)
-                .map(s -> (COSStream) s)
+                .filter(s -> s instanceof COSStream).map(s -> (COSStream) s)
                 .map(s -> COSName.FORM.equals(s.getCOSName(COSName.SUBTYPE))).orElse(false);
     }
 
@@ -412,6 +416,10 @@ public final class PDResources implements COSObjectable
         if (nonNull(value))
         {
             xobject = PDXObject.createXObject(value, this);
+        }
+        else
+        {
+            LOG.warn("Ignoring missing or invalid XObject {}", name.getName());
         }
 
         if (cache != null && isAllowedCache(xobject))
