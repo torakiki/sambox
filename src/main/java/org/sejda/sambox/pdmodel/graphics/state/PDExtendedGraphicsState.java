@@ -85,7 +85,12 @@ public class PDExtendedGraphicsState extends PDDictionaryWrapper
             }
             else if (key.equals(COSName.D))
             {
-                gs.setLineDashPattern(getLineDashPattern());
+                // a missing or malformed /D entry is ignored, keeping the current dash pattern
+                PDLineDashPattern dashPattern = getLineDashPattern();
+                if (nonNull(dashPattern))
+                {
+                    gs.setLineDashPattern(dashPattern);
+                }
             }
             else if (key.equals(COSName.RI))
             {

@@ -18,6 +18,7 @@ package org.sejda.sambox.filter;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
+import java.awt.image.PixelInterleavedSampleModel;
 import java.awt.image.Raster;
 import java.awt.image.WritableRaster;
 import java.io.BufferedOutputStream;
@@ -382,7 +383,55 @@ final class DCTFilter extends Filter
     }
 
     // converts from BGR to RGB
-    private WritableRaster fromBGRtoRGB(Raster raster)
+    private Raster fromBGRtoRGB(Raster raster)
+    {
+        if (swapFirstAndLastBand(raster))
+        {
+            return raster;
+        }
+        return fromBGRtoRGBGeneric(raster);
+    }
+
+    /**
+     * Swaps the first and the last sample of every pixel directly in the byte array of the raster.
+     * This is what {@link #fromBGRtoRGBGeneric(Raster)} does, without a second raster and without
+     * converting every sample to int and back. The raster is the one the image reader just created
+     * for us, so it's fine to modify it.
+     *
+     * @return false if the raster is not a plain 3 bytes per pixel one, nothing is changed in that
+     * case
+     */
+    static boolean swapFirstAndLastBand(Raster raster)
+    {
+        if (!(raster.getDataBuffer() instanceof DataBufferByte)
+                || !(raster.getSampleModel() instanceof PixelInterleavedSampleModel))
+        {
+            return false;
+        }
+        DataBufferByte buffer = (DataBufferByte) raster.getDataBuffer();
+        PixelInterleavedSampleModel model = (PixelInterleavedSampleModel) raster.getSampleModel();
+        int[] bandOffsets = model.getBandOffsets();
+        byte[] data = buffer.getData();
+        int length = raster.getWidth() * raster.getHeight() * 3;
+        // the whole array is the image, without any padding or offset
+        if (raster.getNumBands() != 3 || buffer.getNumBanks() != 1 || buffer.getOffset() != 0
+                || model.getPixelStride() != 3
+                || model.getScanlineStride() != raster.getWidth() * 3 || data.length != length
+                || raster.getSampleModelTranslateX() != 0 || raster.getSampleModelTranslateY() != 0
+                || bandOffsets[0] + bandOffsets[2] != 2 || bandOffsets[1] != 1)
+        {
+            return false;
+        }
+        for (int i = 0; i < length; i += 3)
+        {
+            byte tmp = data[i];
+            data[i] = data[i + 2];
+            data[i + 2] = tmp;
+        }
+        return true;
+    }
+
+    static WritableRaster fromBGRtoRGBGeneric(Raster raster)
     {
         WritableRaster writableRaster = raster.createCompatibleWritableRaster();
 
