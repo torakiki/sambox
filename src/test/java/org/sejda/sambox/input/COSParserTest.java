@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD;
 import static org.sejda.io.SeekableSources.inMemorySeekableSourceFrom;
 import static org.sejda.sambox.cos.COSDictionary.of;
 
@@ -31,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.sejda.commons.util.IOUtils;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSBase;
@@ -591,6 +593,27 @@ public class COSParserTest
         {
             assertEquals(0, result.getFilteredLength());
         }
+    }
+
+    @Test
+    @Timeout(value = 5, threadMode = SEPARATE_THREAD)
+    public void nextArrayUnexpectedObjKeyword() throws IOException
+    {
+        victim = new COSParser(inMemorySeekableSourceFrom("[10 obj ] /Next".getBytes()));
+        COSArray result = victim.nextArray();
+        assertEquals(1, result.size());
+        assertEquals(4, victim.position());
+    }
+
+    @Test
+    @Timeout(value = 5, threadMode = SEPARATE_THREAD)
+    public void nextArrayWorkaroundObjNoSpacesBeforeArray() throws IOException
+    {
+        victim = new COSParser(
+                inMemorySeekableSourceFrom("<</Type/Pages/Kids[1 2 obj\n<</A 1>>".getBytes()));
+        COSDictionary result = victim.nextDictionary();
+        assertEquals(COSName.PAGES, result.getItem(COSName.TYPE));
+        assertEquals(0, result.getDictionaryObject(COSName.KIDS, COSArray.class).size());
     }
 
     @Test
