@@ -22,6 +22,8 @@ package org.sejda.sambox.pdmodel.documentinterchange.logicalstructure;
 
 import static java.util.Objects.nonNull;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,8 +40,9 @@ import java.util.List;
  *   <li>Memory usage is proportional to the total number of nodes in the tree.</li>
  *   <li>Cycles in malformed documents are automatically prevented: {@link LinkedHashSet#add}
  *       returns {@code false} for a node that is already present, so its subtree is never
- *       recursed into a second time.</li>
+ *       visited a second time.</li>
  * </ul>
+ * The traversal doesn't recurse, so the depth of the tree is not limited by the stack.
  *
  * @author Andrea Vacondio
  */
@@ -55,13 +58,25 @@ public class PDStructureTreeIterator implements Iterator<StructureElement>
         }
     }
 
-    private void enqueue(List<StructureElement> kids)
+    private void enqueue(List<StructureElement> rootKids)
     {
-        for (StructureElement kid : kids)
+        // the kids still to visit, one iterator for each level of the branch being visited
+        Deque<Iterator<StructureElement>> branch = new ArrayDeque<>();
+        branch.push(rootKids.iterator());
+        while (!branch.isEmpty())
         {
-            if (elements.add(kid))
+            Iterator<StructureElement> kids = branch.peek();
+            if (kids.hasNext())
             {
-                enqueue(kid.getKids());
+                StructureElement kid = kids.next();
+                if (elements.add(kid))
+                {
+                    branch.push(kid.getKids().iterator());
+                }
+            }
+            else
+            {
+                branch.pop();
             }
         }
     }

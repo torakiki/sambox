@@ -455,6 +455,34 @@ class PDAbstractStructureNodeTest
     }
 
     @Test
+    void elementsOfDeeplyNestedTreeAreAllReturned()
+    {
+        var levels = 100_000;
+        var parent = root.getCOSObject();
+        for (int i = 0; i < levels; i++)
+        {
+            var kid = new COSDictionary();
+            parent.setItem(COSName.K, kid);
+            parent = kid;
+        }
+        assertEquals(levels, root.stream().count());
+    }
+
+    @Test
+    void elementsOfTreeWithCycleAreReturnedOnce()
+    {
+        var a = new PDStructureElement(new COSDictionary());
+        var b = new PDStructureElement(new COSDictionary());
+        root.appendKid(a);
+        a.appendKid(b);
+        b.getCOSObject().setItem(COSName.K, a.getCOSObject());
+        var it = root.elements().iterator();
+        assertSame(a.getCOSObject(), it.next().getCOSObject());
+        assertSame(b.getCOSObject(), it.next().getCOSObject());
+        assertFalse(it.hasNext());
+    }
+
+    @Test
     void streamCountMatchesNumberOfDescendants()
     {
         root.appendKid(new PDStructureElement(new COSDictionary()));
