@@ -217,6 +217,22 @@ public final class PDAcroForm extends PDDictionaryWrapper
                         // annotation bbox and map the coordinate systems
                         Matrix transformationMatrix = resolveTransformationMatrix(annotation,
                                 appearanceStream);
+                        // An annotation with the NoRotate flag is not turned with its page: "The
+                        // upper-left corner of the annotation remains at the same point in default
+                        // user space; the annotation pivots around that point." As PageDrawer shows
+                        // it. Without this the field was drawn in its rectangle, turned with the
+                        // page: not where it was shown before it was flattened.
+                        if (annotation.isNoRotate() && page.getRotation() != 0)
+                        {
+                            PDRectangle rect = annotation.getRectangle();
+                            Matrix pivot = Matrix.getTranslateInstance(rect.getLowerLeftX(),
+                                    rect.getUpperRightY());
+                            pivot.concatenate(Matrix.getRotateInstance(
+                                    Math.toRadians(page.getRotation()), 0, 0));
+                            pivot.concatenate(Matrix.getTranslateInstance(-rect.getLowerLeftX(),
+                                    -rect.getUpperRightY()));
+                            contentStream.transform(pivot);
+                        }
                         contentStream.transform(transformationMatrix);
 
                         contentStream.drawForm(fieldObject);

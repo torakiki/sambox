@@ -474,8 +474,60 @@ public class PDAcroFormTest
         assertEquals(white, after.getRGB(50, 160) & 0xFFFFFF);
     }
 
+    /**
+     * A widget with the NoRotate flag stays upright on a rotated page, pivoted around its upper-left
+     * corner: flattened, it is drawn where it was shown.
+     */
+    @Test
+    public void testFlattenKeepsWidgetWithNoRotateFlagUpright() throws IOException
+    {
+        for (int rotation : new int[] { 0, 90, 180, 270 })
+        {
+            try (PDDocument doc = new PDDocument())
+            {
+                PDAcroForm acroForm = new PDAcroForm(doc);
+                doc.getDocumentCatalog().setAcroForm(acroForm);
+                PDPage page = new PDPage(new PDRectangle(300, 400));
+                page.setRotation(rotation);
+                doc.addPage(page);
+                // the first one pivots, the second one is turned with its page
+                redWidget(acroForm, "upright", page, new PDRectangle(120, 180, 90, 30))
+                        .setNoRotate(true);
+                redWidget(acroForm, "turned", page, new PDRectangle(30, 330, 90, 30));
+
+                BufferedImage shown = new PDFRenderer(doc).renderImage(0);
+                acroForm.flatten();
+                assertTrue(page.getAnnotations().isEmpty());
+                BufferedImage flattened = new PDFRenderer(doc).renderImage(0);
+
+                int red = 0, different = 0;
+                for (int x = 0; x < shown.getWidth(); x++)
+                {
+                    for (int y = 0; y < shown.getHeight(); y++)
+                    {
+                        boolean wasRed = (shown.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                        boolean isRed = (flattened.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                        red += wasRed ? 1 : 0;
+                        different += wasRed != isRed ? 1 : 0;
+                    }
+                }
+                // both widgets are shown whole: 2 x 90 x 30 points, less the blended edges
+                assertTrue("page rotated " + rotation + ": red pixels " + red, red > 5000);
+                // a pixel on an edge at most
+                assertTrue("page rotated " + rotation + ": " + different
+                        + " pixels are not where they were shown", different < 300);
+            }
+        }
+    }
+
     private PDAnnotationWidget redWidget(String name, PDPage page, PDRectangle rect)
             throws IOException
+    {
+        return redWidget(form, name, page, rect);
+    }
+
+    private PDAnnotationWidget redWidget(PDAcroForm form, String name, PDPage page,
+            PDRectangle rect) throws IOException
     {
         PDTextField field = new PDTextField(form);
         field.setPartialName(name);
