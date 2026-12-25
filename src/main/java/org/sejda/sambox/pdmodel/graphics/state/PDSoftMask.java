@@ -25,7 +25,6 @@ import org.sejda.sambox.cos.COSName;
 import org.sejda.sambox.cos.COSObjectable;
 import org.sejda.sambox.cos.COSStream;
 import org.sejda.sambox.pdmodel.common.function.PDFunction;
-import org.sejda.sambox.pdmodel.graphics.PDXObject;
 import org.sejda.sambox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.sejda.sambox.util.Matrix;
 import org.slf4j.Logger;
@@ -115,23 +114,33 @@ public final class PDSoftMask implements COSObjectable
             COSStream cosGroup = getCOSObject().getDictionaryObject(COSName.G, COSStream.class);
             if (cosGroup != null)
             {
-                PDXObject xObject = PDXObject.createXObject(cosGroup, null);
-                if (xObject instanceof PDTransparencyGroup tg)
+                if (isSoftMaskGroup(cosGroup))
                 {
-                    group = tg;
-                } 
-                else 
-                {
-                    LOG.warn("Expected PDTransparencyGroup but got {}", xObject);
+                    group = new PDTransparencyGroup(cosGroup, null);
                 }
-                
+                else
+                {
+                    LOG.warn("Ignoring soft mask whose G entry is not a group");
+                }
             }
         }
         return group;
     }
 
     /**
-     * Returns the backdrop color.
+     * The spec requires a form XObject whose Group is a transparency one. For compatibility with
+     * malformed files a missing Subtype and a Group that is not marked as a transparency one are
+     * accepted, PDF.js and PDFium apply the mask in both cases.
+     */
+    private boolean isSoftMaskGroup(COSStream stream)
+    {
+        var subtype = stream.getDictionaryObject(COSName.SUBTYPE);
+        return (subtype == null || COSName.FORM.equals(subtype))
+                && stream.getDictionaryObject(COSName.GROUP, COSDictionary.class) != null;
+    }
+
+    /**
+     * @return  the backdrop color.
      */
     public COSArray getBackdropColor()
     {
@@ -143,7 +152,7 @@ public final class PDSoftMask implements COSObjectable
     }
 
     /**
-     * Returns the transfer function.
+     * @return the transfer function.
      * 
      * @throws IOException If we are unable to create the PDFunction object.
      */
@@ -162,8 +171,6 @@ public final class PDSoftMask implements COSObjectable
 
     /**
      * Set the CTM that is valid at the time the ExtGState was activated.
-     *
-     * @param ctm
      */
     void setInitialTransformationMatrix(Matrix ctm)
     {
@@ -171,9 +178,7 @@ public final class PDSoftMask implements COSObjectable
     }
 
     /**
-     * Returns the CTM at the time the ExtGState was activated.
-     *
-     * @return
+     * @return the CTM at the time the ExtGState was activated.
      */
     public Matrix getInitialTransformationMatrix()
     {
