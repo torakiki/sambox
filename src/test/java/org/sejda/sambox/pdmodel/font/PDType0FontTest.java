@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
 
 import java.io.IOException;
@@ -105,6 +106,20 @@ class PDType0FontTest
                 assertNull(toUnicode.toUnicode(onlySurrogate));
                 assertEquals("A", toUnicode.toUnicode(untouched));
             }
+        }
+    }
+
+    @Test
+    @DisplayName("A Type0 font with a substitute whose cmap cannot be read fails to load with an IOException")
+    void substituteWithUnreadableCmap() throws IOException
+    {
+        try (var substitute = spy(
+                new TTFParser().parse(PDType0FontTest.class.getResourceAsStream(LIBERATION_SANS))))
+        {
+            doThrow(new IOException("Unknown cmap format")).when(substitute)
+                    .getUnicodeCmapLookup(false);
+            assertThrows(IOException.class,
+                    () -> new PDType0Font(type0Font(COSName.IDENTITY_H), substitute));
         }
     }
 
