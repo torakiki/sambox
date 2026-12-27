@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,6 +45,7 @@ import org.apache.fontbox.ttf.GlyphTable;
 import org.apache.fontbox.ttf.HeaderTable;
 import org.apache.fontbox.ttf.HorizontalHeaderTable;
 import org.apache.fontbox.ttf.HorizontalMetricsTable;
+import org.apache.fontbox.ttf.IndexToLocationTable;
 import org.apache.fontbox.ttf.MaximumProfileTable;
 import org.apache.fontbox.ttf.NameRecord;
 import org.apache.fontbox.ttf.NamingTable;
@@ -61,10 +63,12 @@ import org.slf4j.LoggerFactory;
  * <p>Originally developed by Wolfgang Glas for
  * <a href="https://clazzes.org/display/SKETCH/Clazzes.org+Sketch+Home">Sketch</a>.
  *
- * <p>SAMBox: this is the TTFSubsetter of FontBox 2.0.34 with {@link #addGlyphIds(Set)} of
- * FontBox 3, which FontBox 2 does not have. It is needed to keep in the subset the glyphs that no
- * character maps to (ligatures, alternate forms), see {@link PDType0Font#addGlyphsToSubset(Set)}.
- * When SAMBox moves to FontBox 3 this copy goes away.
+ * <p>SAMBox: this is the TTFSubsetter of the FontBox trunk as of PDFBOX-6335 (r1940543). It is
+ * here for {@link #addGlyphIds(Set)}, which FontBox 2 does not have and is needed to keep in the
+ * subset the glyphs that no character maps to (ligatures, alternate forms), see
+ * {@link PDType0Font#addGlyphsToSubset(Set)}. It differs from the original in the OS/2 table,
+ * which {@link OS2TableWriter} writes with the fields of its version. When SAMBox moves to
+ * FontBox 3 this copy goes away.
  *
  * @author Wolfgang Glas
  */
@@ -72,7 +76,7 @@ final class TTFSubsetter
 {
     private static final Logger LOG = LoggerFactory.getLogger(TTFSubsetter.class);
 
-    private static final byte[] PAD_BUF = new byte[] { 0, 0, 0, 0 };
+    private static final byte[] PAD_BUF = { 0, 0, 0, 0 };
 
     private static final TimeZone TIMEZONE_UTC = TimeZone.getTimeZone("UTC"); // clone before using
 
@@ -90,6 +94,7 @@ final class TTFSubsetter
      * Creates a subsetter for the given font.
      *
      * @param ttf the font to be subset
+     * @throws IOException if there is an error reading the font data
      */
     public TTFSubsetter(TrueTypeFont ttf) throws IOException
     {
@@ -101,15 +106,16 @@ final class TTFSubsetter
      *
      * @param ttf    the font to be subset
      * @param tables optional tables to keep if present
+     * @throws IOException if there is an error reading the font data
      */
     public TTFSubsetter(TrueTypeFont ttf, List<String> tables) throws IOException
     {
         this.ttf = ttf;
         this.keepTables = tables;
 
-        uniToGID = new TreeMap<Integer, Integer>();
-        glyphIds = new TreeSet<Integer>();
-        invisibleGlyphIds = new HashSet<Integer>();
+        uniToGID = new TreeMap<>();
+        glyphIds = new TreeSet<>();
+        invisibleGlyphIds = new HashSet<>();
 
         // find the best Unicode cmap
         this.unicodeCmap = ttf.getUnicodeCmapLookup();
@@ -120,6 +126,8 @@ final class TTFSubsetter
 
     /**
      * Sets the prefix to add to the font's PostScript name.
+     *
+     * @param prefix to be used as prefix for the PostScript name of the font
      */
     public void setPrefix(String prefix)
     {
@@ -160,10 +168,7 @@ final class TTFSubsetter
      */
     public void addAll(Set<Integer> unicodeSet)
     {
-        for (int unicode : unicodeSet)
-        {
-            add(unicode);
-        }
+        unicodeSet.forEach(this::add);
     }
 
     /**
@@ -185,12 +190,15 @@ final class TTFSubsetter
 
     /**
      * Returns the map of new -&gt; old GIDs.
+     *
+     * @return the GID map
+     * @throws IOException if the font data could not be read
      */
     public Map<Integer, Integer> getGIDMap() throws IOException
     {
         addCompoundReferences();
 
-        Map<Integer, Integer> newToOld = new HashMap<Integer, Integer>();
+        Map<Integer, Integer> newToOld = new HashMap<>();
         int newGID = 0;
         for (int oldGID : glyphIds)
         {
@@ -236,7 +244,7 @@ final class TTFSubsetter
         }
         checksum &= 0xffffffffL;
 
-        byte[] tagbytes = tag.getBytes("US-ASCII");
+        byte[] tagbytes = tag.getBytes(StandardCharsets.US_ASCII);
 
         out.write(tagbytes, 0, 4);
         out.writeInt((int) checksum);
@@ -259,7 +267,7 @@ final class TTFSubsetter
 
     private byte[] buildHeadTable() throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(54);
         DataOutputStream out = new DataOutputStream(bos);
 
         HeaderTable h = ttf.getHeader();
@@ -288,7 +296,7 @@ final class TTFSubsetter
 
     private byte[] buildHheaTable() throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(36);
         DataOutputStream out = new DataOutputStream(bos);
 
         HorizontalHeaderTable h = ttf.getHorizontalHeader();
@@ -333,24 +341,17 @@ final class TTFSubsetter
 
     private byte[] buildNameTable() throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(512);
         DataOutputStream out = new DataOutputStream(bos);
 
         NamingTable name = ttf.getNaming();
-        if (name == null || keepTables != null && !keepTables.contains("name"))
+        if (name == null || keepTables != null && !keepTables.contains(NamingTable.TAG))
         {
             return null;
         }
 
         List<NameRecord> nameRecords = name.getNameRecords();
-        int numRecords = 0;
-        for (NameRecord record : nameRecords)
-        {
-            if (shouldCopyNameRecord(record))
-            {
-                numRecords++;
-            }
-        }
+        int numRecords = (int) nameRecords.stream().filter(this::shouldCopyNameRecord).count();
         writeUint16(out, 0);
         writeUint16(out, numRecords);
         writeUint16(out, 2 * 3 + 2 * 6 * numRecords);
@@ -362,37 +363,33 @@ final class TTFSubsetter
 
         byte[][] names = new byte[numRecords][];
         int j = 0;
-        for (NameRecord record : nameRecords)
+        for (NameRecord nameRecord : nameRecords)
         {
-            if (shouldCopyNameRecord(record))
+            if (shouldCopyNameRecord(nameRecord))
             {
-                int platform = record.getPlatformId();
-                int encoding = record.getPlatformEncodingId();
-                String charset = "ISO-8859-1";
+                int platform = nameRecord.getPlatformId();
+                int encoding = nameRecord.getPlatformEncodingId();
+                Charset charset = StandardCharsets.ISO_8859_1;
 
                 if (platform == CmapTable.PLATFORM_WINDOWS
                         && encoding == CmapTable.ENCODING_WIN_UNICODE_BMP)
                 {
-                    charset = "UTF-16BE";
+                    charset = StandardCharsets.UTF_16BE;
                 }
                 else if (platform == 2) // ISO [deprecated]=
                 {
                     if (encoding == 0) // 7-bit ASCII
                     {
-                        charset = "US-ASCII";
+                        charset = StandardCharsets.US_ASCII;
                     }
                     else if (encoding == 1) // ISO 10646=
                     {
                         //not sure is this is correct??
-                        charset = "UTF16-BE";
-                    }
-                    else if (encoding == 2) // ISO 8859-1
-                    {
-                        charset = "ISO-8859-1";
+                        charset = StandardCharsets.UTF_16BE;
                     }
                 }
-                String value = record.getString();
-                if (record.getNameId() == 6 && prefix != null)
+                String value = nameRecord.getString();
+                if (nameRecord.getNameId() == 6 && prefix != null)
                 {
                     value = prefix + value;
                 }
@@ -429,11 +426,11 @@ final class TTFSubsetter
 
     private byte[] buildMaxpTable() throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(32);
         DataOutputStream out = new DataOutputStream(bos);
 
         MaximumProfileTable p = ttf.getMaximumProfile();
-        writeFixed(out, 1.0);
+        writeFixed(out, p.getVersion());
         writeUint16(out, glyphIds.size());
         if (p.getVersion() >= 1.0f)
         {
@@ -458,7 +455,8 @@ final class TTFSubsetter
     private byte[] buildOS2Table() throws IOException
     {
         OS2WindowsMetricsTable os2 = ttf.getOS2Windows();
-        if (os2 == null || uniToGID.isEmpty() || keepTables != null && !keepTables.contains("OS/2"))
+        if (os2 == null || uniToGID.isEmpty() || keepTables != null && !keepTables.contains(
+                OS2WindowsMetricsTable.TAG))
         {
             return null;
         }
@@ -469,7 +467,7 @@ final class TTFSubsetter
     // never returns null
     private byte[] buildLocaTable(long[] newOffsets) throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(newOffsets.length * 4);
         DataOutputStream out = new DataOutputStream(bos);
 
         for (long offset : newOffsets)
@@ -497,19 +495,38 @@ final class TTFSubsetter
         long[] offsets = ttf.getIndexToLocation().getOffsets();
         do
         {
-            InputStream is = ttf.getOriginalData();
             Set<Integer> glyphIdsToAdd = null;
-            try
+            try (InputStream is = ttf.getOriginalData())
             {
-                is.skip(g.getOffset());
-                long lastOff = 0L;
-                for (Integer glyphId : glyphIds)
+                long isResult = is.skip(g.getOffset());
+
+                if (Long.compare(isResult, g.getOffset()) != 0)
                 {
-                    long offset = offsets[glyphId];
-                    long len = offsets[glyphId + 1] - offset;
-                    is.skip(offset - lastOff);
-                    byte[] buf = new byte[(int) len];
-                    is.read(buf);
+                    LOG.debug("Tried skipping {} bytes but skipped only {} bytes", g.getOffset(),
+                            isResult);
+                }
+
+                long lastOff = 0L;
+                for (Integer gid : glyphIds)
+                {
+                    long offset = offsets[gid];
+                    long length = offsets[gid + 1] - offset;
+                    isResult = is.skip(offset - lastOff);
+
+                    if (Long.compare(isResult, offset - lastOff) != 0)
+                    {
+                        LOG.debug("Tried skipping {} bytes but skipped only {} bytes",
+                                offset - lastOff, isResult);
+                    }
+                    byte[] buf = new byte[(int) length];
+                    isResult = is.read(buf);
+
+                    if (Long.compare(isResult, length) != 0)
+                    {
+                        LOG.debug("Tried reading {} bytes but only {} bytes read", length,
+                                isResult);
+                    }
+
                     // rewrite glyphIds for compound glyphs
                     if (buf.length >= 2 && buf[0] == -1 && buf[1] == -1)
                     {
@@ -524,7 +541,7 @@ final class TTFSubsetter
                             {
                                 if (glyphIdsToAdd == null)
                                 {
-                                    glyphIdsToAdd = new TreeSet<Integer>();
+                                    glyphIdsToAdd = new TreeSet<>();
                                 }
                                 glyphIdsToAdd.add(ogid);
                             }
@@ -556,12 +573,8 @@ final class TTFSubsetter
                         } while ((flags & 1 << 5) != 0); // MORE_COMPONENTS
 
                     }
-                    lastOff = offsets[glyphId + 1];
+                    lastOff = offsets[gid + 1];
                 }
-            }
-            finally
-            {
-                is.close();
             }
             hasNested = glyphIdsToAdd != null;
             if (hasNested)
@@ -574,16 +587,21 @@ final class TTFSubsetter
     // never returns null
     private byte[] buildGlyfTable(long[] newOffsets) throws IOException
     {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(512);
 
         GlyphTable g = ttf.getGlyph();
         long[] offsets = ttf.getIndexToLocation().getOffsets();
-        InputStream is = ttf.getOriginalData();
-        try
+        try (InputStream is = ttf.getOriginalData())
         {
-            is.skip(g.getOffset());
+            long isResult = is.skip(g.getOffset());
 
-            long prevEnd = 0;    // previously read glyph offset
+            if (Long.compare(isResult, g.getOffset()) != 0)
+            {
+                LOG.debug("Tried skipping {} bytes but skipped only {} bytes", g.getOffset(),
+                        isResult);
+            }
+
+            long lastOff = 0;    // previously read glyph offset
             long newOffset = 0;  // new offset for the glyph in the subset font
             int newGid = 0;      // new GID in subset font
 
@@ -594,17 +612,29 @@ final class TTFSubsetter
                 long length = offsets[gid + 1] - offset;
 
                 newOffsets[newGid++] = newOffset;
-                is.skip(offset - prevEnd);
+                isResult = is.skip(offset - lastOff);
+
+                if (Long.compare(isResult, offset - lastOff) != 0)
+                {
+                    LOG.debug("Tried skipping {} bytes but skipped only {} bytes", offset - lastOff,
+                            isResult);
+                }
 
                 // glyphs with no outlines have an empty entry in the 'glyf' table, with a
                 // corresponding 'loca' table entry with length = 0
                 if (invisibleGlyphIds.contains(gid))
                 {
+                    lastOff = offset;
                     continue;
                 }
 
                 byte[] buf = new byte[(int) length];
-                is.read(buf);
+                isResult = is.read(buf);
+
+                if (Long.compare(isResult, length) != 0)
+                {
+                    LOG.debug("Tried reading {} bytes but only {} bytes read", length, isResult);
+                }
 
                 // detect glyph type
                 if (buf.length >= 2 && buf[0] == -1 && buf[1] == -1)
@@ -620,8 +650,12 @@ final class TTFSubsetter
 
                         // glyphIndex
                         int componentGid = (buf[off] & 0xff) << 8 | buf[off + 1] & 0xff;
-                        glyphIds.add(componentGid);
-
+                        if (!glyphIds.contains(componentGid))
+                        {
+                            // PDFBOX-6085
+                            throw new IOException("Internal error: componentGid " + componentGid
+                                    + " not in glyphIds set");
+                        }
                         int newComponentGid = getNewGlyphId(componentGid);
                         buf[off] = (byte) (newComponentGid >>> 8);
                         buf[off + 1] = (byte) newComponentGid;
@@ -687,13 +721,9 @@ final class TTFSubsetter
                     newOffset += len;
                 }
 
-                prevEnd = offset + length;
+                lastOff = offset + length;
             }
             newOffsets[newGid++] = newOffset;
-        }
-        finally
-        {
-            is.close();
         }
 
         return bos.toByteArray();
@@ -707,12 +737,12 @@ final class TTFSubsetter
     private byte[] buildCmapTable() throws IOException
     {
         if (ttf.getCmap() == null || uniToGID.isEmpty()
-                || keepTables != null && !keepTables.contains("cmap"))
+                || keepTables != null && !keepTables.contains(CmapTable.TAG))
         {
             return null;
         }
 
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(64);
         DataOutputStream out = new DataOutputStream(bos);
 
         // cmap header
@@ -827,12 +857,12 @@ final class TTFSubsetter
     {
         PostScriptTable post = ttf.getPostScript();
         if (post == null || post.getGlyphNames() == null
-                || keepTables != null && !keepTables.contains("post"))
+                || keepTables != null && !keepTables.contains(PostScriptTable.TAG))
         {
             return null;
         }
 
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(64);
         DataOutputStream out = new DataOutputStream(bos);
 
         writeFixed(out, 2.0); // version
@@ -851,7 +881,7 @@ final class TTFSubsetter
         writeUint16(out, glyphIds.size());
 
         // glyphNameIndex[numGlyphs]
-        Map<String, Integer> names = new LinkedHashMap<String, Integer>();
+        Map<String, Integer> names = new LinkedHashMap<>();
         for (int gid : glyphIds)
         {
             String name = post.getName(gid);
@@ -864,12 +894,7 @@ final class TTFSubsetter
             else
             {
                 // the name will be written explicitly
-                Integer ordinal = names.get(name);
-                if (ordinal == null)
-                {
-                    ordinal = names.size();
-                    names.put(name, ordinal);
-                }
+                Integer ordinal = names.computeIfAbsent(name, dummy -> names.size());
                 writeUint16(out, 258 + ordinal);
             }
         }
@@ -877,7 +902,7 @@ final class TTFSubsetter
         // names[numberNewGlyphs]
         for (String name : names.keySet())
         {
-            byte[] buf = name.getBytes(Charset.forName("US-ASCII"));
+            byte[] buf = name.getBytes(StandardCharsets.US_ASCII);
             writeUint8(out, buf.length);
             out.write(buf);
         }
@@ -901,15 +926,22 @@ final class TTFSubsetter
 
         try
         {
-            is.skip(hm.getOffset());
+            long isResult = is.skip(hm.getOffset());
+
+            if (Long.compare(isResult, hm.getOffset()) != 0)
+            {
+                LOG.debug("Tried skipping {} bytes but only {} bytes skipped", hm.getOffset(),
+                        isResult);
+            }
+
             long lastOffset = 0;
-            for (Integer glyphId : glyphIds)
+            for (Integer gid : glyphIds)
             {
                 // offset in original file
                 long offset;
-                if (glyphId <= lastgid)
+                if (gid <= lastgid)
                 {
-                    if (invisibleGlyphIds.contains(glyphId))
+                    if (invisibleGlyphIds.contains(gid))
                     {
                         // force zero width (no change to last offset)
                         // 4 bytes total, 2 bytes each for: advance width = 0, left side bearing = 0
@@ -918,7 +950,7 @@ final class TTFSubsetter
                     else
                     {
                         // copy width and lsb
-                        offset = glyphId * 4l;
+                        offset = gid * 4l;
                         lastOffset = copyBytes(is, bos, offset, lastOffset, 4);
                     }
                 }
@@ -936,8 +968,7 @@ final class TTFSubsetter
                     }
 
                     // copy lsb only, as we are beyond numOfHMetrics
-                    offset =
-                            h.getNumberOfHMetrics() * 4l + (glyphId - h.getNumberOfHMetrics()) * 2l;
+                    offset = h.getNumberOfHMetrics() * 4l + (gid - h.getNumberOfHMetrics()) * 2l;
                     lastOffset = copyBytes(is, bos, offset, lastOffset, 2);
                 }
             }
@@ -977,15 +1008,14 @@ final class TTFSubsetter
      */
     public void writeToStream(OutputStream os) throws IOException
     {
-        if (glyphIds.isEmpty() || uniToGID.isEmpty())
+        if (glyphIds.isEmpty() && uniToGID.isEmpty())
         {
             LOG.info("font subset is empty");
         }
 
         addCompoundReferences();
 
-        DataOutputStream out = new DataOutputStream(os);
-        try
+        try (DataOutputStream out = new DataOutputStream(os))
         {
             long[] newLoca = new long[glyphIds.size() + 1];
 
@@ -1002,28 +1032,28 @@ final class TTFSubsetter
             byte[] post = buildPostTable();
 
             // save to TTF in optimized order
-            Map<String, byte[]> tables = new TreeMap<String, byte[]>();
+            Map<String, byte[]> tables = new TreeMap<>();
             if (os2 != null)
             {
-                tables.put("OS/2", os2);
+                tables.put(OS2WindowsMetricsTable.TAG, os2);
             }
             if (cmap != null)
             {
-                tables.put("cmap", cmap);
+                tables.put(CmapTable.TAG, cmap);
             }
-            tables.put("glyf", glyf);
-            tables.put("head", head);
-            tables.put("hhea", hhea);
-            tables.put("hmtx", hmtx);
-            tables.put("loca", loca);
-            tables.put("maxp", maxp);
+            tables.put(GlyphTable.TAG, glyf);
+            tables.put(HeaderTable.TAG, head);
+            tables.put(HorizontalHeaderTable.TAG, hhea);
+            tables.put(HorizontalMetricsTable.TAG, hmtx);
+            tables.put(IndexToLocationTable.TAG, loca);
+            tables.put(MaximumProfileTable.TAG, maxp);
             if (name != null)
             {
-                tables.put("name", name);
+                tables.put(NamingTable.TAG, name);
             }
             if (post != null)
             {
-                tables.put("post", post);
+                tables.put(PostScriptTable.TAG, post);
             }
 
             // copy all other tables
@@ -1057,10 +1087,6 @@ final class TTFSubsetter
             {
                 writeTableBody(out, bytes);
             }
-        }
-        finally
-        {
-            out.close();
         }
     }
 
