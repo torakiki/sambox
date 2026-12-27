@@ -179,11 +179,15 @@ public class PDCIDFontType2 extends PDCIDFont
     /**
      * @return an instance where the TrueTypeFont is an external (not embedded) font, coming from
      * the FontMapper or other means, and is used as substitute
+     * @throws IOException if the substitute has no cmap: the glyphs of a font that is not embedded
+     *                     are found through it
      */
     public static PDCIDFontType2 instanceWithSubstitute(COSDictionary dictionary,
             PDType0Font parent, TrueTypeFont trueTypeFont) throws IOException
     {
         var instance = new PDCIDFontType2(dictionary, parent, trueTypeFont);
+        requireIOCondition(nonNull(instance.cmap),
+                "The substitute of the font " + instance.getBaseFont() + " has no cmap");
         instance.isEmbedded = false;
         instance.isOriginalEmbeddedMissing = true;
         return instance;

@@ -123,6 +123,20 @@ class PDType0FontTest
         }
     }
 
+    @Test
+    @DisplayName("A Type0 font with a substitute that has no cmap fails to load with an IOException")
+    void substituteWithoutCmap() throws IOException
+    {
+        try (var substitute = spy(
+                new TTFParser().parse(PDType0FontTest.class.getResourceAsStream(LIBERATION_SANS))))
+        {
+            doReturn(null).when(substitute).getUnicodeCmapLookup(false);
+            var e = assertThrows(IOException.class,
+                    () -> new PDType0Font(type0Font(COSName.IDENTITY_H), substitute));
+            assertEquals("The substitute of the font LiberationSans has no cmap", e.getMessage());
+        }
+    }
+
     /**
      * @return a Type0 font dictionary with the given Encoding and LiberationSans embedded in its
      * CIDFontType2 descendant
