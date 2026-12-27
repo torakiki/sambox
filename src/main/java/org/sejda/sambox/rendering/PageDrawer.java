@@ -359,8 +359,10 @@ public class PageDrawer extends PDFGraphicsStreamEngine
         PDAbstractPattern pattern = findPattern(patternSpace, color);
         if (pattern == null)
         {
-            // transparent, same as viewers do: what is painted with a missing pattern leaves
-            // no marks
+            // what is painted with a missing pattern leaves no marks and the rest of the content
+            // is still drawn. Viewers differ: PDFium ignores the operator that sets the missing
+            // pattern and paints with the color set before, Acrobat and PDF.js stop drawing the
+            // content stream at that operator
             return new Color(0, 0, 0, 0);
         }
         if (pattern instanceof PDTilingPattern tilingPattern)

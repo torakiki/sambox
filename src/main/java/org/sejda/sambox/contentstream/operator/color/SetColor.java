@@ -65,6 +65,11 @@ public abstract class SetColor extends OperatorProcessor
      * when the color space is inherited, e.g. selected in a page and used in a form xobject. If the
      * current resources have the pattern, the color gets a color space that uses them, otherwise we
      * leave things as they are.
+     * <p>
+     * Leaving things as they are is a fallback for a malformed stream, one that names a pattern
+     * its resources do not have: the name is then looked up where the color space was selected.
+     * Viewers differ here. Acrobat and PDF.js take the pattern as missing. PDFium uses the one of
+     * the page, but only when the current resources have no Pattern dictionary at all.
      */
     private PDPattern patternColorSpace(PDPattern colorSpace, List<COSBase> arguments)
     {
