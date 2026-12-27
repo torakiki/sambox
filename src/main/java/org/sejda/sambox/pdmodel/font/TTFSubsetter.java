@@ -462,50 +462,8 @@ final class TTFSubsetter
         {
             return null;
         }
-
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        DataOutputStream out = new DataOutputStream(bos);
-
-        writeUint16(out, os2.getVersion());
-        writeSInt16(out, os2.getAverageCharWidth());
-        writeUint16(out, os2.getWeightClass());
-        writeUint16(out, os2.getWidthClass());
-
-        writeSInt16(out, os2.getFsType());
-
-        writeSInt16(out, os2.getSubscriptXSize());
-        writeSInt16(out, os2.getSubscriptYSize());
-        writeSInt16(out, os2.getSubscriptXOffset());
-        writeSInt16(out, os2.getSubscriptYOffset());
-
-        writeSInt16(out, os2.getSuperscriptXSize());
-        writeSInt16(out, os2.getSuperscriptYSize());
-        writeSInt16(out, os2.getSuperscriptXOffset());
-        writeSInt16(out, os2.getSuperscriptYOffset());
-
-        writeSInt16(out, os2.getStrikeoutSize());
-        writeSInt16(out, os2.getStrikeoutPosition());
-        writeSInt16(out, (short) os2.getFamilyClass());
-        out.write(os2.getPanose());
-
-        writeUint32(out, 0);
-        writeUint32(out, 0);
-        writeUint32(out, 0);
-        writeUint32(out, 0);
-
-        out.write(os2.getAchVendId().getBytes("US-ASCII"));
-
-        writeUint16(out, os2.getFsSelection());
-        writeUint16(out, uniToGID.firstKey());
-        writeUint16(out, uniToGID.lastKey());
-        writeUint16(out, os2.getTypoAscender());
-        writeUint16(out, os2.getTypoDescender());
-        writeUint16(out, os2.getTypoLineGap());
-        writeUint16(out, os2.getWinAscent());
-        writeUint16(out, os2.getWinDescent());
-
-        out.flush();
-        return bos.toByteArray();
+        // SAMBox: the table has the fields of its version, FontBox writes those of version 0 only
+        return new OS2TableWriter(os2).write(uniToGID.firstKey(), uniToGID.lastKey());
     }
 
     // never returns null
