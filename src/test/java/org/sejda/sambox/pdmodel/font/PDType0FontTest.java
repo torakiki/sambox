@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.util.List;
@@ -134,6 +135,21 @@ class PDType0FontTest
             var e = assertThrows(IOException.class,
                     () -> new PDType0Font(type0Font(COSName.IDENTITY_H), substitute));
             assertEquals("The substitute of the font LiberationSans has no cmap", e.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("The Unicode value of a code without ToUnicode comes from the cmap the CIDFontType2 has already read")
+    void toUnicodeFromTheCmapAlreadyRead() throws IOException
+    {
+        var ttf = new TTFParser().parse(PDType0FontTest.class.getResourceAsStream(LIBERATION_SANS));
+        var gid = ttf.getUnicodeCmapLookup().getGlyphId('C');
+        try (var substitute = spy(ttf))
+        {
+            var font = new PDType0Font(type0Font(COSName.IDENTITY_H), substitute);
+            assertEquals("C", font.toUnicode(gid));
+            assertEquals("C", font.toUnicode(gid));
+            verify(substitute).getUnicodeCmapLookup(false);
         }
     }
 

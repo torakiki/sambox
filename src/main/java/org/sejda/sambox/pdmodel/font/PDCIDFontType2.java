@@ -514,6 +514,15 @@ public class PDCIDFontType2 extends PDCIDFont
         return ttf;
     }
 
+    /**
+     * @return the Unicode cmap read from the TrueType font when this was created, null if it has
+     * none or if the cmap of the embedded font cannot be read
+     */
+    CmapLookup getCmapLookup()
+    {
+        return cmap;
+    }
+
     @Override
     public GeneralPath getPath(int code) throws IOException
     {

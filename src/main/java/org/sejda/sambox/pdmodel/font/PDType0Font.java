@@ -501,33 +501,29 @@ public class PDType0Font extends PDFont implements PDVectorFont
         }
 
         // PDFBOX-5324: try to get unicode from font cmap
-        if (descendantFont instanceof PDCIDFontType2)
+        if (descendantFont instanceof PDCIDFontType2 cidFontType2)
         {
-            TrueTypeFont font = ((PDCIDFontType2) descendantFont).getTrueTypeFont();
-            if (font != null)
+            CmapLookup cmap = cidFontType2.getCmapLookup();
+            if (cmap != null)
             {
                 try
                 {
-                    CmapLookup cmap = font.getUnicodeCmapLookup(false);
-                    if (cmap != null)
+                    int gid;
+                    if (descendantFont.isEmbedded())
                     {
-                        int gid;
-                        if (descendantFont.isEmbedded())
-                        {
-                            // original PDFBOX-5324 supported only embedded fonts
-                            gid = descendantFont.codeToGID(code);
-                        }
-                        else
-                        {
-                            // PDFBOX-5331: this bypasses the fallback attempt in
-                            // PDCIDFontType2.codeToGID() which would bring a stackoverflow
-                            gid = descendantFont.codeToCID(code);
-                        }
-                        List<Integer> codes = cmap.getCharCodes(gid);
-                        if (codes != null && !codes.isEmpty())
-                        {
-                            return Character.toString((char) (int) codes.getFirst());
-                        }
+                        // original PDFBOX-5324 supported only embedded fonts
+                        gid = descendantFont.codeToGID(code);
+                    }
+                    else
+                    {
+                        // PDFBOX-5331: this bypasses the fallback attempt in
+                        // PDCIDFontType2.codeToGID() which would bring a stackoverflow
+                        gid = descendantFont.codeToCID(code);
+                    }
+                    List<Integer> codes = cmap.getCharCodes(gid);
+                    if (codes != null && !codes.isEmpty())
+                    {
+                        return Character.toString((char) (int) codes.getFirst());
                     }
                 }
                 catch (IOException | NullPointerException e)
