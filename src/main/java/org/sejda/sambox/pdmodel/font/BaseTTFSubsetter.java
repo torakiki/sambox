@@ -19,6 +19,7 @@ package org.sejda.sambox.pdmodel.font;
  */
 
 import static java.util.Objects.nonNull;
+import static org.sejda.commons.util.RequireUtils.requireIOCondition;
 import static org.sejda.commons.util.RequireUtils.requireNotBlank;
 import static org.sejda.commons.util.RequireUtils.requireState;
 import static org.sejda.sambox.pdmodel.font.FontUtils.isSubsettingPermitted;
@@ -28,6 +29,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashSet;
@@ -74,6 +76,14 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
     private static final Logger LOG = LoggerFactory.getLogger(BaseTTFSubsetter.class);
 
     private static final byte[] PAD_BUF = new byte[] { 0, 0, 0 };
+
+    private static final int COMPOSITE_GLYPH_HEADER_LENGTH = 10;
+    // flags of a component of a composite glyph
+    private static final int ARG_1_AND_2_ARE_WORDS = 1;
+    private static final int WE_HAVE_A_SCALE = 1 << 3;
+    private static final int MORE_COMPONENTS = 1 << 5;
+    private static final int WE_HAVE_AN_X_AND_Y_SCALE = 1 << 6;
+    private static final int WE_HAVE_A_TWO_BY_TWO = 1 << 7;
 
     private final SeekableSource fontSource;
     private final SortedSet<Integer> glyphIds = new TreeSet<>();
@@ -128,6 +138,7 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                 requireState(!codeToGIDLookup.isEmpty(),
                         "Unable to subset, no glyph was specified");
                 this.glyphIds.addAll(codeToGIDLookup.values());
+                validateGlyphIds();
                 addCompositeGlyphs();
                 return doSubset(subsetFontName);
             }
@@ -183,84 +194,136 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         head[11] = (byte) checksum;
     }
 
+    /**
+     * Ignores the glyph ids that the font has no glyph for, there is nothing to keep for them. A
+     * subset whose cmap would map a code to one of them is not made, see
+     * {@link #buildCMapTable(boolean)}. A negative glyph id is a mistake of the caller: the glyph
+     * it stands for is not known and a subset without it could miss a glyph that is used, so no
+     * subset is made.
+     */
+    private void validateGlyphIds() throws IOException
+    {
+        requireState(glyphIds.first() >= 0,
+                "Unable to subset, negative glyph id " + glyphIds.first());
+        var notInTheFont = glyphIds.tailSet(getFont().getNumberOfGlyphs());
+        if (!notInTheFont.isEmpty())
+        {
+            LOG.warn("Ignoring {} glyph ids that are not in the font {}", notInTheFont.size(),
+                    existingFontName);
+            notInTheFont.clear();
+        }
+    }
+
     private void addCompositeGlyphs() throws IOException
     {
-        GlyphTable glyphTable = getFont().getGlyph();
-        long[] offsets = getFont().getIndexToLocation().getOffsets();
-        Set<Integer> toProcess = new HashSet<>(glyphIds);
+        var toProcess = new ArrayDeque<>(glyphIds);
+        long glyphsLength = 0;
         while (!toProcess.isEmpty())
         {
-            Set<Integer> composite = new HashSet<>();
-            //there is no seek
-            for (Integer glyphId : toProcess)
+            ByteBuffer glyphData = readGlyph(toProcess.poll());
+            glyphsLength += glyphData.limit();
+            // the glyphs of a font do not overlap, so those of a subset cannot take more than it
+            requireIOCondition(glyphsLength <= fontSource.size(),
+                    "Unable to subset, the glyphs overlap and take more than the font");
+            for (int component : componentsOf(glyphData))
             {
-                if (glyphId < offsets.length)
+                if (isInFont(component) && glyphIds.add(component))
                 {
-                    long offset = offsets[glyphId];
-                    long length = offsets[glyphId + 1] - offset;
-                    if (length >= 0)
-                    {
-                        fontSource.position(offset + glyphTable.getOffset());
-                        ByteBuffer glyphData = ByteBuffer.allocate((int) length);
-                        fontSource.read(glyphData);
-                        glyphData.flip();
-                        if (isComposite(glyphData))
-                        {
-                            int off = 2 * 5;
-                            int flags;
-                            do
-                            {
-                                flags = (glyphData.get(off) & 0xff) << 8
-                                        | glyphData.get(off + 1) & 0xff;
-                                off += 2;
-                                int ogid = (glyphData.get(off) & 0xff) << 8
-                                        | glyphData.get(off + 1) & 0xff;
-                                composite.add(ogid);
-                                off += 2;
-                                // ARG_1_AND_2_ARE_WORDS
-                                if ((flags & 1) != 0)
-                                {
-                                    off += 2 * 2;
-                                }
-                                else
-                                {
-                                    off += 2;
-                                }
-                                // WE_HAVE_A_TWO_BY_TWO
-                                if ((flags & 1 << 7) != 0)
-                                {
-                                    off += 2 * 4;
-                                }
-                                // WE_HAVE_AN_X_AND_Y_SCALE
-                                else if ((flags & 1 << 6) != 0)
-                                {
-                                    off += 2 * 2;
-                                }
-                                // WE_HAVE_A_SCALE
-                                else if ((flags & 1 << 3) != 0)
-                                {
-                                    off += 2;
-                                }
-                            } while ((flags & 1 << 5) != 0); // MORE_COMPONENTS
-
-                        }
-                    }
-                }
-                else
-                {
-                    LOG.warn("Ignored composite glyph element {}", glyphId);
+                    toProcess.add(component);
                 }
             }
-            glyphIds.addAll(composite);
-            toProcess.clear();
-            toProcess.addAll(composite);
         }
+    }
+
+    /**
+     * @return the glyph ids of the components of the glyph, none if it is not a composite glyph
+     */
+    private Set<Integer> componentsOf(ByteBuffer glyphData)
+    {
+        var components = new HashSet<Integer>();
+        if (isComposite(glyphData))
+        {
+            int offset = COMPOSITE_GLYPH_HEADER_LENGTH;
+            int flags = MORE_COMPONENTS;
+            // a component starts with its flags and its glyph id, a truncated glyph ends the list
+            while ((flags & MORE_COMPONENTS) != 0 && offset + 4 <= glyphData.limit())
+            {
+                flags = glyphData.getShort(offset) & 0xffff;
+                components.add(glyphData.getShort(offset + 2) & 0xffff);
+                offset += componentLength(flags);
+            }
+        }
+        return components;
+    }
+
+    /**
+     * @return the length of a component with the given flags: the flags, the glyph id, the two
+     * arguments and the transformation
+     */
+    private int componentLength(int flags)
+    {
+        int length = (flags & ARG_1_AND_2_ARE_WORDS) != 0 ? 8 : 6;
+        if ((flags & WE_HAVE_A_TWO_BY_TWO) != 0)
+        {
+            return length + 8;
+        }
+        if ((flags & WE_HAVE_AN_X_AND_Y_SCALE) != 0)
+        {
+            return length + 4;
+        }
+        if ((flags & WE_HAVE_A_SCALE) != 0)
+        {
+            return length + 2;
+        }
+        return length;
     }
 
     private boolean isComposite(ByteBuffer glyphData)
     {
         // negative numberOfContours means a composite glyph
-        return glyphData.limit() >= 2 && glyphData.getShort() == -1;
+        return glyphData.limit() >= 2 && glyphData.getShort(0) < 0;
+    }
+
+    private boolean isInFont(int glyphId) throws IOException
+    {
+        return glyphId >= 0 && glyphId < getFont().getNumberOfGlyphs();
+    }
+
+    /**
+     * @return the data of the glyph, limited to what the glyf table and the font source hold. No
+     * data for a glyph that is not in the font.
+     */
+    private ByteBuffer readGlyph(int glyphId) throws IOException
+    {
+        if (isInFont(glyphId))
+        {
+            GlyphTable glyphTable = getFont().getGlyph();
+            long[] offsets = getFont().getIndexToLocation().getOffsets();
+            long tableEnd = Math.min(glyphTable.getOffset() + glyphTable.getLength(),
+                    fontSource.size());
+            long start = Math.min(glyphTable.getOffset() + offsets[glyphId], tableEnd);
+            long end = Math.min(glyphTable.getOffset() + offsets[glyphId + 1], tableEnd);
+            ByteBuffer glyphData = ByteBuffer.allocate((int) Math.max(0, end - start));
+            fontSource.position(start);
+            readFully(glyphData);
+            requireIOCondition(!glyphData.hasRemaining(),
+                    "Unable to subset, the glyph " + glyphId + " cannot be read");
+            return glyphData.flip();
+        }
+        return ByteBuffer.allocate(0);
+    }
+
+    /**
+     * Reads from the font source until the buffer is full or the source ends, a single read is not
+     * required to fill the buffer.
+     */
+    private void readFully(ByteBuffer data) throws IOException
+    {
+        int read;
+        do
+        {
+            read = fontSource.read(data);
+        } while (read > 0 && data.hasRemaining());
     }
 
     protected byte[] buildHeadTable() throws IOException
@@ -414,8 +477,6 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
     {
         try (FastByteArrayOutputStream bos = new FastByteArrayOutputStream())
         {
-            GlyphTable glyphTable = getFont().getGlyph();
-            long[] offsets = getFont().getIndexToLocation().getOffsets();
             long newOffset = 0;  // new offset for the glyph in the subset font
             // for each glyph in the subset + 1 last additional entry:
             // "In the particular case of the last glyph(s), loca[n] will be equal the length of the glyph data ('glyf') table"
@@ -424,25 +485,10 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                 newOffsets[glyphId] = newOffset;
                 if (glyphIds.contains(glyphId))
                 {
-                    if (glyphId < offsets.length)
-                    {
-                        long offset = offsets[glyphId];
-                        long length = offsets[glyphId + 1] - offset;
-                        if (length >= 0)
-                        {
-                            fontSource.position(offset + glyphTable.getOffset());
-                            ByteBuffer glyphData = ByteBuffer.allocate((int) length);
-                            fontSource.read(glyphData);
-                            glyphData.flip();
-                            bos.write(glyphData.array());
-                            // offset to start next glyph
-                            newOffset += glyphData.limit();
-                        }
-                        else
-                        {
-                            LOG.warn("Ignored glyph {}, cannot find a valid offset", glyphId);
-                        }
-                    }
+                    ByteBuffer glyphData = readGlyph(glyphId);
+                    bos.write(glyphData.array(), 0, glyphData.limit());
+                    // offset to start next glyph
+                    newOffset += glyphData.limit();
                 }
             }
             return bos.toByteArray();
@@ -533,8 +579,18 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         return new byte[0];
     }
 
+    /**
+     * @return the cmap table of the subset, the only way it has to find the glyph of a code
+     * @throws IOException if a code is mapped to a glyph id that is not in the font. Some readers
+     *                     then find the glyph of the code by its name, which the subset does not
+     *                     keep, so the subset would not be drawn like the font.
+     */
     protected byte[] buildCMapTable(boolean symbolic) throws IOException
     {
+        int highestGlyphId = Collections.max(codeToGIDLookup.values());
+        requireIOCondition(isInFont(highestGlyphId),
+                "Unable to subset, a code is mapped to the glyph id " + highestGlyphId
+                        + " that is not in the font");
         try (FastByteArrayOutputStream bos = new FastByteArrayOutputStream())
         {
             try (DataOutputStream out = new DataOutputStream(bos))
@@ -661,8 +717,8 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
     {
         ByteBuffer data = ByteBuffer.allocate(count);
         fontSource.position(offset);
-        fontSource.read(data);
-        data.flip();
+        readFully(data);
+        // what the font source does not have is written as zeros, the table keeps its length
         os.write(data.array());
     }
 
