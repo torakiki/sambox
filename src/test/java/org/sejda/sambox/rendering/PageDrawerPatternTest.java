@@ -75,6 +75,31 @@ public class PageDrawerPatternTest
     }
 
     @Test
+    public void patternColorSpaceWithoutAPatternPaintsNothing() throws IOException
+    {
+        try (PDDocument doc = new PDDocument())
+        {
+            // no scn: the color is the initial one of the Pattern color space
+            page(doc, "/Pattern cs 0 0 100 100 re f 1 0 0 rg 100 100 100 100 re f");
+            BufferedImage image = new PDFRenderer(doc).renderImage(0);
+            assertEquals(WHITE, image.getRGB(50, 150));
+            assertEquals(RED, image.getRGB(150, 50));
+        }
+    }
+
+    @Test
+    public void patternColorSpaceWithoutAPatternWhenStroking() throws IOException
+    {
+        try (PDDocument doc = new PDDocument())
+        {
+            page(doc, "/Pattern CS 20 w 0 50 m 100 50 l S 1 0 0 rg 100 100 100 100 re f");
+            BufferedImage image = new PDFRenderer(doc).renderImage(0);
+            assertEquals(WHITE, image.getRGB(50, 150));
+            assertEquals(RED, image.getRGB(150, 50));
+        }
+    }
+
+    @Test
     public void patternOfAFormThatInheritsTheColorSpace() throws IOException
     {
         try (PDDocument doc = new PDDocument())

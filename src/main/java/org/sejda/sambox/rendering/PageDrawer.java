@@ -83,7 +83,6 @@ import org.sejda.sambox.pdmodel.graphics.blend.BlendMode;
 import org.sejda.sambox.pdmodel.graphics.color.PDColor;
 import org.sejda.sambox.pdmodel.graphics.color.PDColorSpace;
 import org.sejda.sambox.pdmodel.graphics.color.PDDeviceGray;
-import org.sejda.sambox.pdmodel.graphics.color.PDDeviceRGB;
 import org.sejda.sambox.pdmodel.graphics.color.PDICCBased;
 import org.sejda.sambox.pdmodel.graphics.color.PDPattern;
 import org.sejda.sambox.pdmodel.graphics.color.PDSeparation;
@@ -341,7 +340,8 @@ public class PageDrawer extends PDFGraphicsStreamEngine
         PDColorSpace colorSpace = color.getColorSpace();
         if (colorSpace == null)
         {
-            colorSpace = PDDeviceRGB.INSTANCE;
+            // PDFBOX-5782: the initial color of a Pattern color space, which paints nothing
+            return new Color(0, 0, 0, 0);
         }
 
         if (colorSpace instanceof PDSeparation && "None".equals(
