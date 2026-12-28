@@ -117,6 +117,12 @@ public class AppearanceGeneratorHelper
     private static final float COMB_AUTO_FONT_SIZE_RATIO = 0.7f;
 
     /**
+     * The most cells of a comb field that get the lines between them. The lines are one per cell
+     * and MaxLen has no limit of its own, so a field with more cells gets none.
+     */
+    private static final int MAX_COMB_CELLS_WITH_DIVIDERS = 1000;
+
+    /**
      * Constructs a COSAppearance from the given field.
      *
      * @param field the field which you wish to control the appearance of
@@ -461,7 +467,8 @@ public class AppearanceGeneratorHelper
     /**
      * Draws the lines between the cells of a comb field. Acrobat draws them, in the colour and the
      * width of the border, for every comb field that has a border: without them a field that is
-     * filled in loses the cells it had, next to fields that still show theirs.
+     * filled in loses the cells it had, next to fields that still show theirs. A field with more
+     * than {@link #MAX_COMB_CELLS_WITH_DIVIDERS} cells gets none.
      *
      * @param contents the content stream of the appearance, with the border colour and width set
      * @param bbox     the bbox of the appearance, which the cells divide
@@ -471,7 +478,7 @@ public class AppearanceGeneratorHelper
             PDRectangle border) throws IOException
     {
         int maxLen = ((PDTextField) field).getMaxLen();
-        if (maxLen < 2)
+        if (maxLen < 2 || maxLen > MAX_COMB_CELLS_WITH_DIVIDERS)
         {
             return;
         }

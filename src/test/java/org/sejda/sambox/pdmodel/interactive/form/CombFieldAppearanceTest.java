@@ -282,4 +282,18 @@ public class CombFieldAppearanceTest
     {
         assertTrue(dividersOf(18, 1, true, true).isEmpty());
     }
+
+    @Test
+    public void aFieldOfAThousandCellsHasALineBetweenItsCells() throws IOException
+    {
+        assertEquals(999, dividersOf(2000, 1000, true, true).size());
+    }
+
+    @Test
+    public void noLinesInAFieldOfMoreThanAThousandCells() throws IOException
+    {
+        assertTrue(dividersOf(2000, 1001, true, true).isEmpty());
+        // one line per cell would not fit in memory
+        assertTrue(dividersOf(2000, Integer.MAX_VALUE, true, true).isEmpty());
+    }
 }
