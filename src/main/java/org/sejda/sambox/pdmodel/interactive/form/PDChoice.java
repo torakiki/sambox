@@ -434,6 +434,8 @@ public abstract class PDChoice extends PDVariableText
 
     /**
      * @return a mutable list of values for the input name, own or inherited, or an empty List. An empty string is no value, as in Acrobat.
+     * In an array of values an entry that is not a string (null or another type, in malformed
+     * documents) gives an empty string.
      */
     private List<String> getValueFor(COSName name)
     {
@@ -444,8 +446,9 @@ public abstract class PDChoice extends PDVariableText
         }
         if (value instanceof COSArray cosArray)
         {
-            return cosArray.stream().map(COSBase::getCOSObject).filter(e -> e instanceof COSString)
-                    .map(n -> ((COSString) n).getString()).collect(toCollection(ArrayList::new));
+            return cosArray.stream().map(COSBase::getCOSObject)
+                    .map(e -> e instanceof COSString string ? string.getString() : "")
+                    .collect(toCollection(ArrayList::new));
         }
         return new ArrayList<>();
     }

@@ -28,6 +28,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNull;
 import org.sejda.sambox.cos.COSString;
 import org.sejda.sambox.pdmodel.PDDocument;
 
@@ -167,6 +168,16 @@ public class PDChoiceTest
         choiceField.getCOSObject().setString(COSName.V, "");
 
         assertEquals(List.of(), choiceField.getValue());
+    }
+
+    @Test
+    public void valueEntryThatIsNotAStringIsAnEmptyString()
+    {
+        PDChoice choiceField = new PDListBox(acroForm);
+        choiceField.getCOSObject()
+                .setItem(COSName.V, new COSArray(COSString.parseLiteral("A"), COSNull.NULL));
+
+        assertEquals(List.of("A", ""), choiceField.getValue());
     }
 
     @Test

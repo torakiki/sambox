@@ -298,6 +298,10 @@ public abstract class PDButton extends PDTerminalField
      * <li>allow radio buttons having the same export value to be handled independently</li>
      * </ul>
      * </p>
+     * <p>
+     * An entry that is not a string (null or another type, in malformed documents) gives an empty
+     * string, so the list keeps the size and the positions of the array.
+     * </p>
      *
      * @return A mutable list containing all possible export values. If there is no Opt entry an empty list
      * will be returned.
@@ -313,8 +317,10 @@ public abstract class PDButton extends PDTerminalField
 
         if (value instanceof COSArray cosArray)
         {
-            return cosArray.stream().map(COSBase::getCOSObject).filter(e -> e instanceof COSString)
-                    .map(n -> ((COSString) n).getString()).collect(toCollection(ArrayList::new));
+            // eg: radio buttons of a form saved by Word, /Opt [(0) (Yes) null]
+            return cosArray.stream().map(COSBase::getCOSObject)
+                    .map(e -> e instanceof COSString string ? string.getString() : "")
+                    .collect(toCollection(ArrayList::new));
         }
         return new ArrayList<>();
     }
