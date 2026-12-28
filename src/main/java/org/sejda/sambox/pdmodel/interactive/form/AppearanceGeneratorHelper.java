@@ -74,6 +74,7 @@ public class AppearanceGeneratorHelper
     private static final Logger LOG = LoggerFactory.getLogger(AppearanceGeneratorHelper.class);
 
     private static final Operator BMC = Operator.getOperator("BMC");
+    private static final Operator BDC = Operator.getOperator("BDC");
     private static final Operator EMC = Operator.getOperator("EMC");
 
     private final PDVariableText field;
@@ -490,7 +491,8 @@ public class AppearanceGeneratorHelper
             // insert field contents
             insertGeneratedAppearance(widget, appearanceStream, writer);
 
-            int emcIndex = tokens.indexOf(EMC);
+            int emcIndex =
+                    bmcIndex == -1 ? tokens.indexOf(EMC) : matchingEmcIndex(tokens, bmcIndex);
             if (emcIndex == -1)
             {
                 // append EMC
@@ -502,6 +504,39 @@ public class AppearanceGeneratorHelper
                 writer.writeTokens(tokens.subList(emcIndex, tokens.size()));
             }
         }
+    }
+
+    /**
+     * @return where the marked content that starts at bmcIndex ends, -1 if it does not. Not the
+     * first EMC after it: the text of a field can have marked content of its own (/ActualText
+     * around shaped text), and what follows the first of these would be kept as if it was not part
+     * of the text being replaced.
+     */
+    private static int matchingEmcIndex(List<Object> tokens, int bmcIndex)
+    {
+        int depth = 0;
+        for (int i = bmcIndex; i < tokens.size(); i++)
+        {
+            Object token = tokens.get(i);
+            if (BMC.equals(token) || BDC.equals(token))
+            {
+                depth++;
+            }
+            else if (EMC.equals(token))
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private FieldTextWriter textWriter(PDFont font)
+    {
+        return new FieldTextWriter(field.getAcroForm().getTextLayout(), font);
     }
 
     /**
@@ -676,6 +711,7 @@ public class AppearanceGeneratorHelper
             PlainTextFormatter formatter = new PlainTextFormatter.Builder(contents).style(
                             appearanceStyle).text(textContent).width(contentRect.getWidth())
                     .wrapLines(isMultiLine()).initialOffset(x, y).textAlign(getTextAlign(widget))
+                    .textLayout(field.getAcroForm().getTextLayout())
                     .build();
             formatter.format();
         }
@@ -765,6 +801,8 @@ public class AppearanceGeneratorHelper
         int maxLen = ((PDTextField) field).getMaxLen();
         int quadding = field.getQ();
         int numChars = Math.min(value.length(), maxLen);
+        // one character per cell, the ones written right to left in the cells they are read from
+        String combValue = textWriter(font).inVisualOrder(value.substring(0, numChars));
 
         PDRectangle paddingEdge = applyPadding(bbox, 1);
 
@@ -772,6 +810,10 @@ public class AppearanceGeneratorHelper
         float ascentAtFontSize = font.getFontDescriptor().getAscent() / FONTSCALE * fontSize;
         float baselineOffset =
                 paddingEdge.getLowerLeftY() + (bbox.getHeight() - ascentAtFontSize) / 2;
+        // not so low that what hangs below the baseline is cut off
+        float descentAtFontSize =
+                Math.abs(font.getFontDescriptor().getDescent()) / FONTSCALE * fontSize;
+        baselineOffset = Math.max(baselineOffset, paddingEdge.getLowerLeftY() + descentAtFontSize);
 
         float prevCharWidth = 0f;
 
@@ -792,8 +834,10 @@ public class AppearanceGeneratorHelper
 
         for (int i = 0; i < numChars; i++)
         {
-            String combString = value.substring(i, i + 1);
-            float currCharWidth = font.getStringWidth(combString) / FONTSCALE * fontSize / 2;
+            String combString = combValue.substring(i, i + 1);
+            // the whole width: with half of it a character started a quarter of its width right of
+            // where it is centered, and a wide one reached into the next cell, or out of the field
+            float currCharWidth = font.getStringWidth(combString) / FONTSCALE * fontSize;
 
             xOffset = xOffset + prevCharWidth / 2 - currCharWidth / 2;
 
@@ -898,7 +942,10 @@ public class AppearanceGeneratorHelper
 
             contents.newLineAtOffset(contentRect.getLowerLeftX(), yTextPos);
             contents.setFont(font, fontSize);
-            contents.showText(replaceTabChars(options.get(i)));
+            String option = replaceTabChars(options.get(i));
+            FieldTextWriter writer = textWriter(font);
+            writer.show(contents, option, writer.layout(option, writer.isRightToLeft(option)),
+                    fontSize);
 
             if (i != (numOptions - 1))
             {
@@ -994,9 +1041,23 @@ public class AppearanceGeneratorHelper
         }
 
         // fit width
-        float width = font.getStringWidth(normalizeWhitespace(stripNonPrintableChars(value)))
+        // as wide as it is written, which is not the sum of its characters for text that is shaped
+        float width = textWriter(font).getWidth(normalizeWhitespace(stripNonPrintableChars(value)))
                 * font.getFontMatrix().getScaleX();
         float widthBasedFontSize = contentRect.getWidth() / width * xScalingFactor;
+        if (shallComb())
+        {
+            // one character per cell: the widest one has to fit in its cell. The width of the
+            // text as a whole says nothing here: it leaves the cells of a short value too large
+            // a size, and so does text that joins its letters, which is narrower than its
+            // letters written apart
+            float widest = widestCombCharacter(font) * font.getFontMatrix().getScaleX();
+            int maxLen = ((PDTextField) field).getMaxLen();
+            if (widest > 0 && maxLen > 0)
+            {
+                widthBasedFontSize = contentRect.getWidth() / maxLen / widest * xScalingFactor;
+            }
+        }
 
         // fit height
         float height = calculateLineHeight(font, font.getFontMatrix().getScaleY());
@@ -1004,6 +1065,21 @@ public class AppearanceGeneratorHelper
         float heightBasedFontSize = contentRect.getHeight() / height * yScalingFactor;
 
         return Math.min(heightBasedFontSize, widthBasedFontSize);
+    }
+
+    /**
+     * @return the width of the widest of the characters written in the cells of a comb field
+     */
+    private float widestCombCharacter(PDFont font) throws IOException
+    {
+        int numChars = Math.min(value.length(), ((PDTextField) field).getMaxLen());
+        String combValue = textWriter(font).inVisualOrder(value.substring(0, numChars));
+        float widest = 0;
+        for (int i = 0; i < combValue.length(); i++)
+        {
+            widest = Math.max(widest, font.getStringWidth(combValue.substring(i, i + 1)));
+        }
+        return widest;
     }
 
     private String stripNonPrintableChars(String s)
