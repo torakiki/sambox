@@ -128,6 +128,27 @@ public class CombFieldAppearanceTest
     }
 
     @Test
+    public void maxLenZeroIsNotComb() throws IOException
+    {
+        assertEquals(textStartWithoutMaxLen(), textStartOf("iWi", 200, 24, 0, 12).group());
+    }
+
+    @Test
+    public void negativeMaxLenIsNotComb() throws IOException
+    {
+        assertEquals(textStartWithoutMaxLen(), textStartOf("iWi", 200, 24, -5, 12).group());
+    }
+
+    /**
+     * @return where the text starts when it is not laid out into cells: -1 is the MaxLen of a field
+     * that has none
+     */
+    private String textStartWithoutMaxLen() throws IOException
+    {
+        return textStartOf("iWi", 200, 24, -1, 12).group();
+    }
+
+    @Test
     public void whatHangsBelowTheBaselineIsNotCutOff() throws IOException
     {
         Matcher start = textStartOf("g", 300, 30, 6, 0);

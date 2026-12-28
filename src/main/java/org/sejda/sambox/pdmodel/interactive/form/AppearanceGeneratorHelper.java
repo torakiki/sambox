@@ -772,14 +772,17 @@ public class AppearanceGeneratorHelper
      * divided into as many equally spaced positions, or combs, as the value of MaxLen, and the text
      * is laid out into those combs.
      * </p>
+     * <p>
+     * A MaxLen that is not positive gives no positions to lay the text into: the text is then
+     * written as the text of a field that is not comb.
+     * </p>
      *
      * @return the comb state
      */
     private boolean shallComb()
     {
-        return field instanceof PDTextField &&
-                ((PDTextField) field).isComb() &&
-                ((PDTextField) field).getMaxLen() != -1 &&
+        return field instanceof PDTextField && ((PDTextField) field).isComb()
+                && ((PDTextField) field).getMaxLen() > 0 &&
                 !((PDTextField) field).isMultiline() &&
                 !((PDTextField) field).isPassword() &&
                 !((PDTextField) field).isFileSelect();
