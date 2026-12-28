@@ -564,8 +564,117 @@ public class PDAcroFormTest
         assertEquals(white, after.getRGB(50, 160) & 0xFFFFFF);
     }
 
+    /**
+     * A widget with the NoRotate flag stays upright on a rotated page, pivoted around its
+     * upper-left corner: flattened, it is drawn where it was shown.
+     */
+    @Test
+    public void testFlattenKeepsWidgetWithNoRotateFlagUpright() throws IOException
+    {
+        for (int rotation : new int[] { 0, 90, 180, 270 })
+        {
+            try (PDDocument doc = new PDDocument())
+            {
+                PDAcroForm acroForm = new PDAcroForm(doc);
+                doc.getDocumentCatalog().setAcroForm(acroForm);
+                PDPage page = new PDPage(new PDRectangle(300, 400));
+                page.setRotation(rotation);
+                doc.addPage(page);
+                // the first one pivots, the second one is turned with its page
+                redWidget(acroForm, "upright", page, new PDRectangle(120, 180, 90, 30)).setNoRotate(
+                        true);
+                redWidget(acroForm, "turned", page, new PDRectangle(30, 330, 90, 30));
+
+                BufferedImage shown = new PDFRenderer(doc).renderImage(0);
+                acroForm.flatten();
+                assertTrue(page.getAnnotations().isEmpty());
+                BufferedImage flattened = new PDFRenderer(doc).renderImage(0);
+
+                int red = 0, different = 0;
+                for (int x = 0; x < shown.getWidth(); x++)
+                {
+                    for (int y = 0; y < shown.getHeight(); y++)
+                    {
+                        boolean wasRed = (shown.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                        boolean isRed = (flattened.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                        red += wasRed ? 1 : 0;
+                        different += wasRed != isRed ? 1 : 0;
+                    }
+                }
+                // both widgets are shown whole: 2 x 90 x 30 points, less the blended edges
+                assertTrue("page rotated " + rotation + ": red pixels " + red, red > 5000);
+                // a pixel on an edge at most
+                assertTrue("page rotated " + rotation + ": " + different
+                        + " pixels are not where they were shown", different < 300);
+            }
+        }
+    }
+
+    /**
+     * The picture of a widget is scaled to the rectangle of the widget from where its box is. A box
+     * that does not start at 0,0 and is not as large as the rectangle (a field that was resized,
+     * and whose picture was not made again) was drawn away from the rectangle when flattened: by
+     * where the box starts, times how much it is scaled less one.
+     */
+    @Test
+    public void testFlattenDrawsWidgetWithResizedAppearanceInItsRectangle() throws IOException
+    {
+        PDPage page = new PDPage(new PDRectangle(300, 400));
+        document.addPage(page);
+        // the picture is 100 x 20 from 50,40. Shown 180 x 60: wider and taller, each by another factor
+        PDAnnotationWidget resized = redWidget("resized", page, new PDRectangle(60, 250, 180, 60));
+        resizedPicture(resized, new PDRectangle(50, 40, 100, 20));
+        // and shown 40 x 10: smaller
+        PDAnnotationWidget smaller = redWidget("smaller", page, new PDRectangle(30, 60, 40, 10));
+        resizedPicture(smaller, new PDRectangle(50, 40, 100, 20));
+
+        BufferedImage shown = new PDFRenderer(document).renderImage(0);
+        form.flatten();
+        assertTrue(page.getAnnotations().isEmpty());
+        BufferedImage flattened = new PDFRenderer(document).renderImage(0);
+
+        int red = 0, different = 0;
+        for (int x = 0; x < shown.getWidth(); x++)
+        {
+            for (int y = 0; y < shown.getHeight(); y++)
+            {
+                boolean wasRed = (shown.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                boolean isRed = (flattened.getRGB(x, y) & 0xFFFFFF) == 0xFF0000;
+                red += wasRed ? 1 : 0;
+                different += wasRed != isRed ? 1 : 0;
+            }
+        }
+        // both are shown whole, in their rectangles: 180 x 60 and 40 x 10 points, less the blended edges
+        assertEquals(0xFF0000, shown.getRGB(150, 400 - 280) & 0xFFFFFF);
+        assertEquals(0xFF0000, shown.getRGB(50, 400 - 65) & 0xFFFFFF);
+        assertTrue("red pixels " + red, red > 10000);
+        // a pixel on an edge at most
+        assertTrue(different + " pixels are not where they were shown", different < 300);
+    }
+
+    /**
+     * Gives a widget made by redWidget() a picture with another box than its rectangle, filled red
+     */
+    private void resizedPicture(PDAnnotationWidget widget, PDRectangle box) throws IOException
+    {
+        PDAppearanceStream stream = widget.getNormalAppearanceStream();
+        stream.setBBox(box);
+        try (OutputStream out = stream.getCOSObject().createUnfilteredStream())
+        {
+            out.write(("1 0 0 rg " + box.getLowerLeftX() + " " + box.getLowerLeftY() + " "
+                    + box.getWidth() + " " + box.getHeight() + " re f").getBytes(
+                    StandardCharsets.US_ASCII));
+        }
+    }
+
     private PDAnnotationWidget redWidget(String name, PDPage page, PDRectangle rect)
             throws IOException
+    {
+        return redWidget(form, name, page, rect);
+    }
+
+    private PDAnnotationWidget redWidget(PDAcroForm form, String name, PDPage page,
+            PDRectangle rect) throws IOException
     {
         PDTextField field = new PDTextField(form);
         field.setPartialName(name);
