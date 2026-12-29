@@ -264,6 +264,13 @@ public final class PDAcroForm extends PDDictionaryWrapper
         {
             return false;
         }
+        // NoView: "do not display the annotation on the screen", no Print: "never print the
+        // annotation". A widget with both is seen nowhere and drawing it would show it for the
+        // first time. With one of the two it is seen on the screen or on paper, and it is drawn.
+        if (annotation.isNoView() && !annotation.isPrinted())
+        {
+            return false;
+        }
 
         // ISO 32000-2 12.5.2, Table 166: /Rect is required and defines the location of the annotation on the page
         // a widget without a valid /Rect cannot be placed on the page

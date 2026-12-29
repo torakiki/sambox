@@ -565,6 +565,60 @@ public class PDAcroFormTest
     }
 
     /**
+     * A widget with the NoView flag is not displayed on the screen and one without the Print flag
+     * is not printed. Flattened it would be both: one that was neither is not drawn, also when it
+     * has the invisible flag, which does not count for a widget.
+     */
+    @Test
+    public void flattenDoesNotDrawWidgetNeitherDisplayedNorPrinted() throws IOException
+    {
+        int white = 0xFFFFFF;
+        PDPage page = new PDPage(new PDRectangle(200, 200));
+        document.addPage(page);
+        // 60 x 40 at 20 from the left, their middle 60 and 160 from the top of the page
+        PDAnnotationWidget noView = redWidget("noView", page, new PDRectangle(20, 120, 60, 40));
+        noView.setNoView(true);
+        noView.setPrinted(false);
+        PDAnnotationWidget invisible = redWidget("invisibleNoView", page,
+                new PDRectangle(20, 20, 60, 40));
+        invisible.setInvisible(true);
+        invisible.setNoView(true);
+        invisible.setPrinted(false);
+
+        form.flatten();
+
+        assertTrue(page.getAnnotations().isEmpty());
+        assertTrue(form.getFields().isEmpty());
+        assertEquals(0, countContentStreams(page));
+        BufferedImage after = new PDFRenderer(document).renderImage(0);
+        assertEquals(white, after.getRGB(50, 60) & 0xFFFFFF);
+        assertEquals(white, after.getRGB(50, 160) & 0xFFFFFF);
+    }
+
+    /**
+     * A widget that is displayed but not printed, or printed but not displayed, is seen somewhere
+     * and flatten draws it.
+     */
+    @Test
+    public void flattenDrawsWidgetDisplayedOrPrinted() throws IOException
+    {
+        int red = 0xFF0000;
+        PDPage page = new PDPage(new PDRectangle(200, 200));
+        document.addPage(page);
+        // 60 x 40 at 20 from the left, their middle 60 and 160 from the top of the page
+        redWidget("notPrinted", page, new PDRectangle(20, 120, 60, 40)).setPrinted(false);
+        redWidget("printedNoView", page, new PDRectangle(20, 20, 60, 40)).setNoView(true);
+
+        form.flatten();
+
+        assertTrue(page.getAnnotations().isEmpty());
+        assertTrue(form.getFields().isEmpty());
+        BufferedImage after = new PDFRenderer(document).renderImage(0);
+        assertEquals(red, after.getRGB(50, 60) & 0xFFFFFF);
+        assertEquals(red, after.getRGB(50, 160) & 0xFFFFFF);
+    }
+
+    /**
      * A widget with the NoRotate flag stays upright on a rotated page, pivoted around its
      * upper-left corner: flattened, it is drawn where it was shown.
      */
