@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.sejda.sambox.cos.COSArray;
 import org.sejda.sambox.cos.COSDictionary;
 import org.sejda.sambox.cos.COSName;
+import org.sejda.sambox.cos.COSNull;
 import org.sejda.sambox.pdmodel.PDDocument;
 import org.sejda.sambox.pdmodel.PDPage;
 import org.sejda.sambox.pdmodel.common.PDRectangle;
@@ -158,6 +159,34 @@ public class PDCheckBoxTest
             assertFalse(checkBox.isChecked());
             assertSame(COSName.Off, checkBox.getCOSObject().getCOSName(COSName.V));
             assertSame(COSName.Off, checkBox.getCOSObject().getCOSName(COSName.AS));
+        }
+    }
+
+    @Test
+    public void checkWhenTheExportValueIsNotTheOnState() throws IOException
+    {
+        try (var doc = new PDDocument())
+        {
+            var checkBox = checkBoxWithOnState(doc, COSName.YES);
+            checkBox.setExportValues(List.of("Ja"));
+            checkBox.check();
+            assertTrue(checkBox.isChecked());
+            assertSame(COSName.YES, checkBox.getCOSObject().getCOSName(COSName.V));
+            assertSame(COSName.YES, checkBox.getCOSObject().getCOSName(COSName.AS));
+        }
+    }
+
+    @Test
+    public void checkWhenTheExportValueIsNotAString() throws IOException
+    {
+        try (var doc = new PDDocument())
+        {
+            var checkBox = checkBoxWithOnState(doc, COSName.YES);
+            checkBox.getCOSObject().setItem(COSName.OPT, new COSArray(COSNull.NULL));
+            checkBox.check();
+            assertTrue(checkBox.isChecked());
+            assertSame(COSName.YES, checkBox.getCOSObject().getCOSName(COSName.V));
+            assertSame(COSName.YES, checkBox.getCOSObject().getCOSName(COSName.AS));
         }
     }
 

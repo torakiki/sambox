@@ -201,6 +201,9 @@ public abstract class PDButton extends PDTerminalField
     /**
      * Sets the selected option given its name. It also tries to update the visual appearance,
      * unless {@link PDAcroForm#isNeedAppearances()} is true.
+     * <p>
+     * When the field has export values the name is one of them or, if it is none of them, the name
+     * of the appearance state of the button to select.
      *
      * @param value Name of option to select
      * @throws IOException              if the value could not be set
@@ -579,6 +582,11 @@ public abstract class PDButton extends PDTerminalField
             if (optionsIndex != -1)
             {
                 updateByValue(getOnValue(optionsIndex));
+            }
+            else
+            {
+                // not an export value, so the name of an appearance state: see checkValue
+                updateByValue(value);
             }
         }
     }

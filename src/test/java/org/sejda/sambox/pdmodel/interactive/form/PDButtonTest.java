@@ -679,6 +679,56 @@ public class PDButtonTest
     }
 
     @Test
+    public void setValueByAppearanceStateThatIsNotAnExportValue() throws IOException
+    {
+        try (PDDocument document = parseDoc(
+                "/org/sejda/sambox/pdmodel/interactive/form/radio-field-export-values-integers.pdf"))
+        {
+            PDAcroForm acroForm = document.getDocumentCatalog().getAcroForm();
+            PDRadioButton field = (PDRadioButton) acroForm.getField("radio_group_test");
+            field.setExportValues(List.of("A", "B"));
+
+            field.setValue("2");
+
+            assertFieldV_widgetAS(field, "2", "Off", "2");
+        }
+    }
+
+    @Test
+    public void setValueByAppearanceStateWhenAnExportValueIsNotAString() throws IOException
+    {
+        try (PDDocument document = parseDoc(
+                "/org/sejda/sambox/pdmodel/interactive/form/radio-field-export-values-integers.pdf"))
+        {
+            PDAcroForm acroForm = document.getDocumentCatalog().getAcroForm();
+            PDRadioButton field = (PDRadioButton) acroForm.getField("radio_group_test");
+            field.getCOSObject()
+                    .setItem(COSName.OPT, new COSArray(COSString.parseLiteral("0"), COSNull.NULL));
+
+            field.setValue("2");
+
+            assertFieldV_widgetAS(field, "2", "Off", "2");
+        }
+    }
+
+    @Test
+    public void setValueByExportValueThatIsAlsoAnAppearanceState() throws IOException
+    {
+        try (PDDocument document = parseDoc(
+                "/org/sejda/sambox/pdmodel/interactive/form/radio-field-export-values-integers.pdf"))
+        {
+            PDAcroForm acroForm = document.getDocumentCatalog().getAcroForm();
+            PDRadioButton field = (PDRadioButton) acroForm.getField("radio_group_test");
+            // the appearance states of the two buttons are 1 and 2
+            field.setExportValues(List.of("2", "X"));
+
+            field.setValue("2");
+
+            assertFieldV_widgetAS(field, "1", "1", "Off");
+        }
+    }
+
+    @Test
     public void multipleCheckboxesSameName() throws IOException {
         try (PDDocument document = parseDoc("/org/sejda/sambox/pdmodel/interactive/form/multiple-checkboxes-same-name.pdf"))
         {
