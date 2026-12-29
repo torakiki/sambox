@@ -43,7 +43,6 @@ import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.apache.fontbox.ttf.CmapTable;
 import org.apache.fontbox.ttf.GlyphTable;
@@ -175,12 +174,19 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         this.numberOfGlyphs = numberOfGlyphs;
     }
 
+    /**
+     * Writes the header and the table directory of the font and sets the checksum adjustment in its
+     * head table. A table with no data is one that the font does not have: it gets no entry in the
+     * directory and its body, when written, takes no bytes. Only the glyf table can be empty, when
+     * no glyph of the subset has an outline.
+     */
     protected void updateChecksum(DataOutputStream out, Map<String, byte[]> tables)
             throws IOException
     {
-        long checksum = writeFileHeader(out, tables.size());
-        long offset = 12L + 16L * tables.size();
-        for (Map.Entry<String, byte[]> entry : tables.entrySet())
+        var directory = tables.entrySet().stream().filter(this::isInDirectory).toList();
+        long checksum = writeFileHeader(out, directory.size());
+        long offset = 12L + 16L * directory.size();
+        for (Map.Entry<String, byte[]> entry : directory)
         {
             checksum += writeTableHeader(out, entry.getKey(), offset, entry.getValue());
             offset += (entry.getValue().length + 3L) / 4 * 4;
@@ -192,6 +198,11 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         head[9] = (byte) (checksum >>> 16);
         head[10] = (byte) (checksum >>> 8);
         head[11] = (byte) checksum;
+    }
+
+    private boolean isInDirectory(Map.Entry<String, byte[]> table)
+    {
+        return table.getValue().length > 0 || GlyphTable.TAG.equals(table.getKey());
     }
 
     /**
@@ -427,15 +438,16 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                 NamingTable name = getFont().getNaming();
                 if (nonNull(name))
                 {
-                    Map<Integer, byte[]> records = name.getNameRecords().stream()
-                            .filter(this::shouldCopyNameRecord).collect(
-                                    Collectors.toMap(NameRecord::getNameId,
-                                            (record) -> record.getString()
-                                                    .getBytes(StandardCharsets.UTF_16BE)));
+                    // sorted by name id, as the records of a name table are
+                    Map<Integer, byte[]> records = new TreeMap<>();
                     records.put(0, "This is a subeset for internal PDF use".getBytes(
                             StandardCharsets.UTF_16BE));
                     records.put(1, subsetFontName.getBytes(StandardCharsets.UTF_16BE));
-                    records.remove(3);
+                    // the only name taken from the font, the first one found that can be read
+                    name.getNameRecords().stream().filter(this::isSubfamilyName)
+                            .map(NameRecord::getString).filter(Objects::nonNull).findFirst()
+                            .ifPresent(subfamily -> records.put(2,
+                                    subfamily.getBytes(StandardCharsets.UTF_16BE)));
                     records.put(4, subsetFontName.getBytes(StandardCharsets.UTF_16BE));
                     records.put(5, "Version 1.0".getBytes(StandardCharsets.UTF_16BE));
                     records.put(6, subsetFontName.getBytes(StandardCharsets.UTF_16BE));
@@ -465,12 +477,12 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         }
     }
 
-    boolean shouldCopyNameRecord(NameRecord nr)
+    private boolean isSubfamilyName(NameRecord nr)
     {
         return nr.getPlatformId() == NameRecord.PLATFORM_WINDOWS
                 && nr.getPlatformEncodingId() == NameRecord.ENCODING_WINDOWS_UNICODE_BMP
-                && nr.getLanguageId() == NameRecord.LANGUAGE_WINDOWS_EN_US && nr.getNameId() >= 0
-                && nr.getNameId() < 7;
+                && nr.getLanguageId() == NameRecord.LANGUAGE_WINDOWS_EN_US
+                && nr.getNameId() == NameRecord.NAME_FONT_SUB_FAMILY_NAME;
     }
 
     protected byte[] buildGlyfTable(long[] newOffsets) throws IOException
@@ -510,38 +522,30 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         }
     }
 
-    //TODO this is straight from fontbox, it needs to be reviewed
+    /**
+     * @return the horizontal metrics of the glyphs of the subset. The glyphs keep their ids, so
+     * these are the first bytes of the table of the font: advance width and left side bearing for
+     * the glyphs up to numberOfHMetrics, the left side bearing only for those that follow. What a
+     * table that is too short does not have is written as zeros, the table keeps its length. No
+     * subset is made of a font whose file ends before the table does, or before the metrics that
+     * numberOfHMetrics counts: FontBox cannot read it.
+     * @throws IOException if the font source ends inside the table: it is not what FontBox parsed,
+     *                     and zeros would be written for metrics that the font has.
+     */
     protected byte[] buildHmtxTable() throws IOException
     {
-        try (FastByteArrayOutputStream bos = new FastByteArrayOutputStream())
-        {
-
-            HorizontalHeaderTable h = getFont().getHorizontalHeader();
-            HorizontalMetricsTable hm = getFont().getHorizontalMetrics();
-
-            // more info: https://developer.apple.com/fonts/TrueType-Reference-Manual/RM06/Chap6hmtx.html
-            int lastgid = h.getNumberOfHMetrics() - 1;
-            fontSource.position(hm.getOffset());
-            for (int glyphId = 0; glyphId <= numberOfGlyphs; glyphId++)
-            {
-                // offset in original file
-                long offset;
-                if (glyphId <= lastgid)
-                {
-                    // copy width and lsb
-                    offset = glyphId * 4L;
-                    copyBytes(bos, offset + hm.getOffset(), 4);
-                }
-                else
-                {
-                    // copy lsb only, as we are beyond numOfHMetrics
-                    offset =
-                            h.getNumberOfHMetrics() * 4L + (glyphId - h.getNumberOfHMetrics()) * 2L;
-                    copyBytes(bos, offset + hm.getOffset(), 2);
-                }
-            }
-            return bos.toByteArray();
-        }
+        HorizontalMetricsTable hmtx = getFont().getHorizontalMetrics();
+        int numberOfHMetrics = getFont().getHorizontalHeader().getNumberOfHMetrics();
+        int glyphs = numberOfGlyphs + 1;
+        int length =
+                4 * Math.min(glyphs, numberOfHMetrics) + 2 * Math.max(0, glyphs - numberOfHMetrics);
+        ByteBuffer data = ByteBuffer.allocate(length);
+        data.limit((int) Math.min(length, hmtx.getLength()));
+        fontSource.position(hmtx.getOffset());
+        readFully(data);
+        requireIOCondition(!data.hasRemaining(),
+                "Unable to subset, the horizontal metrics cannot be read");
+        return data.array();
     }
 
     protected byte[] buildPostTable() throws IOException
@@ -581,9 +585,11 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
 
     /**
      * @return the cmap table of the subset, the only way it has to find the glyph of a code
-     * @throws IOException if a code is mapped to a glyph id that is not in the font. Some readers
-     *                     then find the glyph of the code by its name, which the subset does not
-     *                     keep, so the subset would not be drawn like the font.
+     * @throws IOException if the subset would not be drawn like the font. A code is mapped to a
+     *                     glyph id that is not in the font: some readers then find the glyph of
+     *                     the code by its name, which the subset does not keep. Or a code is
+     *                     negative or above 0xFFFE: the format 4 cmap written here cannot map it,
+     *                     0xFFFF ends it.
      */
     protected byte[] buildCMapTable(boolean symbolic) throws IOException
     {
@@ -591,6 +597,12 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
         requireIOCondition(isInFont(highestGlyphId),
                 "Unable to subset, a code is mapped to the glyph id " + highestGlyphId
                         + " that is not in the font");
+        // todo: need format Format 12 for non-BMP
+        int lowestCode = codeToGIDLookup.firstKey();
+        int highestCode = codeToGIDLookup.lastKey();
+        requireIOCondition(lowestCode >= 0 && highestCode < 0xFFFF,
+                "Unable to subset, the codes go from " + lowestCode + " to " + highestCode
+                        + " and a format 4 cmap maps only those from 0 to 65534");
         try (FastByteArrayOutputStream bos = new FastByteArrayOutputStream())
         {
             try (DataOutputStream out = new DataOutputStream(bos))
@@ -627,12 +639,6 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
                 {
                     Map.Entry<Integer, Integer> curChar2Gid = it.next();
                     int curGid = curChar2Gid.getValue();
-
-                    // todo: need format Format 12 for non-BMP
-                    if (curChar2Gid.getKey() > 0xFFFF)
-                    {
-                        throw new UnsupportedOperationException("non-BMP Unicode character");
-                    }
 
                     if (curChar2Gid.getKey() != prevChar.getKey() + 1
                             || curGid - lastGid != curChar2Gid.getKey() - lastChar.getKey())
@@ -711,15 +717,6 @@ public abstract class BaseTTFSubsetter implements Function<String, COSStream>
             }
             return bos.toByteArray();
         }
-    }
-
-    private void copyBytes(OutputStream os, long offset, int count) throws IOException
-    {
-        ByteBuffer data = ByteBuffer.allocate(count);
-        fontSource.position(offset);
-        readFully(data);
-        // what the font source does not have is written as zeros, the table keeps its length
-        os.write(data.array());
     }
 
     private void writeFixed(DataOutputStream out, double f) throws IOException

@@ -16,6 +16,9 @@
  */
 package org.sejda.sambox.pdmodel.font;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.UTF_16BE;
+import static java.util.Collections.unmodifiableSortedMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,14 +28,25 @@ import static org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.IntStream;
 
+import org.apache.fontbox.ttf.NameRecord;
+import org.apache.fontbox.ttf.NamingTable;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.junit.jupiter.api.Test;
@@ -265,18 +279,142 @@ class BaseTTFSubsetterTest
     void horizontalMetricsThatCannotBeRead() throws IOException
     {
         var font = new LiberationSans();
-        int a = font.glyphId('A');
         var source = spy(font.source());
         var subsetter = new GlyfSubsetter(source);
-        subsetter.putAll(Map.of((int) 'A', a));
-        // the font is parsed, then its horizontal metrics cannot be read from the source
+        subsetter.putAll(Map.of((int) 'A', font.glyphId('A')));
+        // the font is parsed, then the source ends where its horizontal metrics are
         subsetter.getFont();
         doAnswer(invocation -> font.isInHorizontalMetrics(
                 source.position()) ? -1 : invocation.callRealMethod()).when(source)
                 .read(any(ByteBuffer.class));
+        assertNull(subsetter.apply(SUBSET_NAME));
+    }
+
+    @Test
+    void horizontalMetricsTableThatIsTooShort() throws IOException
+    {
+        var font = new LiberationSans();
+        int a = font.glyphId('A');
+        // the table ends before the metrics of A, the bytes that follow are not part of it
+        font.horizontalMetricsLength(4L * a);
+        var subsetter = font.subsetter(Map.of((int) 'A', a));
         assertNotNull(subsetter.apply(SUBSET_NAME));
-        // the table keeps its length, readers complete a short hmtx table with zeros too
+        assertEquals(font.advanceWidth(a - 1), subsetter.advanceWidth(a - 1));
         assertEquals(0, subsetter.advanceWidth(a));
+    }
+
+    @Test
+    void namesThatAreDuplicated() throws IOException
+    {
+        var subsetter = subsetterWithNames(windowsEnglishName(1, "Liberation Sans"),
+                windowsEnglishName(1, "Liberation Sans"), windowsEnglishName(2, "Regular"),
+                windowsEnglishName(2, "Bold"));
+        var names = names(subsetter.buildNameTable(SUBSET_NAME));
+        assertEquals(List.of(0, 1, 2, 4, 5, 6), new ArrayList<>(names.keySet()));
+        assertEquals(SUBSET_NAME, names.get(1));
+        assertEquals("Regular", names.get(2));
+    }
+
+    @Test
+    void namesThatCannotBeRead() throws IOException
+    {
+        // FontBox gives no string for a name that is not within the table
+        var subsetter = subsetterWithNames(windowsEnglishName(1, null),
+                windowsEnglishName(2, null));
+        var names = names(subsetter.buildNameTable(SUBSET_NAME));
+        assertEquals(List.of(0, 1, 4, 5, 6), new ArrayList<>(names.keySet()));
+    }
+
+    @Test
+    void codeBeyondTheBasicMultilingualPlaneInASimpleFont() throws IOException
+    {
+        var font = new LiberationSans();
+        int a = font.glyphId('A');
+        // the cmap of the subset cannot map it, so its glyph would not be found
+        assertNull(font.simpleFontSubsetter(Map.of(0x1F600, a)).apply(SUBSET_NAME));
+        // no cmap is written here
+        assertNotNull(font.subsetter(Map.of(0x1F600, a)).apply(SUBSET_NAME));
+    }
+
+    @Test
+    void negativeCodeInASimpleFont() throws IOException
+    {
+        var font = new LiberationSans();
+        int a = font.glyphId('A');
+        // the cmap of the subset would map the low 16 bits of the code, U+0041, to the glyph
+        assertNull(font.simpleFontSubsetter(Map.of(0xFFFF0041, a)).apply(SUBSET_NAME));
+        // no cmap is written here, and a code of four bytes can be negative
+        assertNotNull(font.subsetter(Map.of(0xFFFF0041, a)).apply(SUBSET_NAME));
+    }
+
+    @Test
+    void codeThatEndsTheCmapInASimpleFont() throws IOException
+    {
+        var font = new LiberationSans();
+        int a = font.glyphId('A');
+        assertNull(font.simpleFontSubsetter(Map.of((int) 'A', a, 0xFFFF, a)).apply(SUBSET_NAME));
+        assertNotNull(font.simpleFontSubsetter(Map.of((int) 'A', a, 0xFFFE, a)).apply(SUBSET_NAME));
+    }
+
+    @Test
+    void tablesThatTheFontDoesNotHaveAreLeftOut() throws IOException
+    {
+        // a font without the name, post and OS/2 tables
+        var subsetter = new GlyfSubsetter(new LiberationSans().source(), mock(TrueTypeFont.class));
+        var tables = new TreeMap<String, byte[]>();
+        tables.put("head", new byte[54]);
+        tables.put("glyf", new byte[0]);
+        tables.put("name", subsetter.buildNameTable(SUBSET_NAME));
+        tables.put("post", subsetter.buildPostTable());
+        tables.put("OS/2", subsetter.buildOS2Table());
+        var directory = new ByteArrayOutputStream();
+        // the tables given are not changed, the body of an empty one takes no bytes when written
+        subsetter.updateChecksum(new DataOutputStream(directory), unmodifiableSortedMap(tables));
+        // only the glyf table can be empty, when no glyph of the subset has an outline
+        assertEquals(List.of("glyf", "head"), tableTags(directory.toByteArray()));
+    }
+
+    private static List<String> tableTags(byte[] directory)
+    {
+        return IntStream.range(0, ByteBuffer.wrap(directory).getShort(4))
+                .mapToObj(i -> new String(directory, 12 + 16 * i, 4, ISO_8859_1)).toList();
+    }
+
+    private static BaseTTFSubsetter subsetterWithNames(NameRecord... names) throws IOException
+    {
+        var naming = mock(NamingTable.class);
+        when(naming.getNameRecords()).thenReturn(List.of(names));
+        var font = mock(TrueTypeFont.class);
+        when(font.getNaming()).thenReturn(naming);
+        return new GlyfSubsetter(new LiberationSans().source(), font);
+    }
+
+    private static NameRecord windowsEnglishName(int nameId, String string)
+    {
+        var name = new NameRecord();
+        name.setPlatformId(NameRecord.PLATFORM_WINDOWS);
+        name.setPlatformEncodingId(NameRecord.ENCODING_WINDOWS_UNICODE_BMP);
+        name.setLanguageId(NameRecord.LANGUAGE_WINDOWS_EN_US);
+        name.setNameId(nameId);
+        name.setString(string);
+        return name;
+    }
+
+    /**
+     * @return the names of a name table by their id, in the order of its records
+     */
+    private static Map<Integer, String> names(byte[] nameTable)
+    {
+        var table = ByteBuffer.wrap(nameTable);
+        int strings = table.getShort(4);
+        var names = new LinkedHashMap<Integer, String>();
+        for (int record = 6; record < 6 + 12 * table.getShort(2); record += 12)
+        {
+            names.put((int) table.getShort(record + 6),
+                    new String(nameTable, strings + table.getShort(record + 10),
+                            table.getShort(record + 8), UTF_16BE));
+        }
+        return names;
     }
 
     private static BaseTTFSubsetter subsetter(String resource) throws IOException
@@ -302,6 +440,11 @@ class BaseTTFSubsetterTest
         GlyfSubsetter(SeekableSource font)
         {
             super("Test", font);
+        }
+
+        GlyfSubsetter(SeekableSource font, TrueTypeFont parsedFont)
+        {
+            super("Test", font, parsedFont);
         }
 
         @Override
@@ -384,6 +527,17 @@ class BaseTTFSubsetterTest
         int advanceWidth(int glyphId) throws IOException
         {
             return original.getAdvanceWidth(glyphId);
+        }
+
+        void horizontalMetricsLength(long length)
+        {
+            // the entry of a table in the directory: tag, checksum, offset and length
+            int entry = 12;
+            while (bytes.getInt(entry) != 0x686D7478)
+            {
+                entry += 16;
+            }
+            bytes.putInt(entry + 12, (int) length);
         }
 
         boolean isInHorizontalMetrics(long position) throws IOException
